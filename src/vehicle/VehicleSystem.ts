@@ -11,7 +11,7 @@ import { terrainHeight } from '../world/terrainHeight';
 import { CAR_SPAWN } from '../world/trackLayout';
 import { PhysicsClient, type PhysicsReadyInfo } from '../physics/PhysicsClient';
 import { VEHICLE_SPEC, type VehicleInput, type VehicleMode, type VehicleState } from '../physics/protocol';
-import { VehicleModel } from './VehicleModel';
+import { VehicleModel, type VehicleModelKind } from './VehicleModel';
 
 const ENTER_RADIUS = 4.9;
 const EXIT_OFFSET = 2.15;
@@ -35,6 +35,7 @@ export interface VehicleDebug {
   initMs: number;
   occupied: boolean;
   mode: VehicleMode;
+  model: VehicleModelKind;
   x: number;
   y: number;
   z: number;
@@ -326,9 +327,11 @@ export class VehicleSystem {
   }
 
   /** Steigt in ein beliebiges Fahrzeug ein (Auto, Flugauto, Heli, Flugzeug). */
-  enterAt(x: number, y: number, z: number, yaw: number, flight = false): void {
+  enterAt(x: number, y: number, z: number, yaw: number, flight = false, kind: VehicleModelKind = flight ? 'aircar' : 'car'): void {
     this.client.reset(x, y, z, yaw);
     if (flight) this.client.setMode('flight');
+    // Passendes Modell laden: Auto, Helikopter oder Flugzeug.
+    this.model.setKind(kind);
     // occupied direkt setzen; die Kamera wird passend zum Modus ausgerichtet.
     this.occupied = true;
     this.justEnteredUntil = performance.now() + 300;
@@ -391,6 +394,7 @@ export class VehicleSystem {
       initMs: this.readyInfo.initMs,
       occupied: this.occupied,
       mode: st?.mode ?? 'car',
+      model: this.model.getKind(),
       x: st?.x ?? 0,
       y: st?.y ?? 0,
       z: st?.z ?? 0,

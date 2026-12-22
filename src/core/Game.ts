@@ -347,7 +347,7 @@ export class Game {
       if (near) {
         const enterY = near.y + (near.kind === 'car' ? 0.2 : 0.6);
         const flight = near.kind !== 'car';
-        vehicle.enterAt(near.x, enterY, near.z, near.yaw, flight);
+        vehicle.enterAt(near.x, enterY, near.z, near.yaw, flight, near.kind);
         traffic.stunVehicle(near.kind, near.index, 15000);
       }
     }
