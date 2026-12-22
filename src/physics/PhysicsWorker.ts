@@ -478,15 +478,12 @@ function stepCar(dt: number): void {
 function stepFlight(dt: number): void {
   if (!chassis || !vehicle) return;
 
-  // Flugsteuerung: A/D dreht das Fahrzeug (Gier), Maus hoch/runter steuert
-  // Nicken. Die Kamera dreht das Flugzeug NICHT mit.
-  const yawInput = clamp(input.steer, -1, 1);
-  const FLIGHT_YAW_RATE = 0.85;
-  lastFlightYaw = wrapPi(lastFlightYaw + yawInput * FLIGHT_YAW_RATE * dt);
-  const targetYaw = lastFlightYaw;
+  // Zielorientierung: Kurs/Nicken von der Kamera (Maus lenkt), Rollen von A/D bzw. Kurvenlage.
+  const targetYaw = input.lookYaw;
   const targetPitch = clamp(input.lookPitch, FLIGHT_MAX_PITCH_DOWN, FLIGHT_MAX_PITCH_UP);
-  const yawRate = yawInput * FLIGHT_YAW_RATE;
-  const rollTarget = clamp(-yawInput * 0.4 - yawRate * 0.5, -0.95, 0.95);
+  const yawRate = wrapPi(targetYaw - lastFlightYaw) / dt;
+  lastFlightYaw = targetYaw;
+  const rollTarget = clamp(-clamp(input.steer, -1, 1) * 0.55 - yawRate * 0.55, -0.95, 0.95);
   flightRoll += (rollTarget - flightRoll) * (1 - Math.exp(-dt * 5));
   flightPitch = targetPitch;
   flightYaw = targetYaw;

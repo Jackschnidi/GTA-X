@@ -126,13 +126,10 @@ export class VehicleSystem {
     return 13;
   }
 
-  /**
-   * Mausblick im Fahrzeug: schwenkt immer nur die Kamera um das Fahrzeug.
-   * Das Fahrzeug selbst dreht sich NICHT mit der Kamera (gelenkt wird mit A/D).
-   */
+  /** Mausblick: im Auto schwenkt sie um das Auto, im Flug steuert sie die Flugrichtung. */
   handleLook(dx: number, dy: number): void {
     const camCtl = this.deps.camCtl;
-    if (this.occupied) {
+    if (this.occupied && this.current?.mode === 'car') {
       this.orbitYaw = clamp(this.orbitYaw - dx * 0.0023, -2.6, 2.6);
       camCtl.pitch = clamp(camCtl.pitch + dy * 0.0023, 0.02, 0.9);
     } else {
@@ -246,16 +243,12 @@ export class VehicleSystem {
           }
           this.client.sendInput({ throttle, steer, handbrake, boost, lookYaw, lookPitch, lift });
 
-          // Kamera hinter dem Fahrzeug führen; die Maus schwenkt nur die Kamera.
+          // Kamera im Automodus hinter dem Auto führen; Maus schwenkt um das Auto.
+          // Im Flug bleibt die Kamera frei und lenkt das Fahrzeug über die Blickrichtung.
           if (cur.mode === 'car') {
             if (cur.speedAbs > 2.5) this.orbitYaw *= Math.exp(-dt * 2.2);
             const target = VehicleSystem.camYawBehind(yaw + this.orbitYaw);
             camCtl.yaw += wrapAngle(target - camCtl.yaw) * (1 - Math.exp(-dt * 5.5));
-          } else {
-            // Flug: Kamera folgt hinter dem Fahrzeug, das Fahrzeug dreht sich nicht mit ihr.
-            if (cur.speedAbs > 2.5) this.orbitYaw *= Math.exp(-dt * 0.9);
-            const target = VehicleSystem.camYawBehind(yaw + this.orbitYaw);
-            camCtl.yaw += wrapAngle(target - camCtl.yaw) * (1 - Math.exp(-dt * 3.8));
           }
 
           const kmh = Math.abs(cur.speed) * 3.6;
@@ -267,15 +260,15 @@ export class VehicleSystem {
           } else if (kind === 'plane') {
             prompt = landed
               ? 'W – Gas geben zum Abheben · E – Aussteigen'
-              : 'W – Schub · A/D – Lenken · Maus – Steigen/Sinken · Landen zum Aussteigen';
+              : 'W – Schub · Maus – Steuern · Landen zum Aussteigen';
           } else if (kind === 'heli') {
             prompt = landed
               ? 'Q – Abheben · W – Vorwärts · E – Aussteigen'
-              : 'Q – Hoch · E – Runter · W – Vorwärts · A/D – Lenken';
+              : 'Q – Hoch · E – Runter · W – Vorwärts · Maus – Steuern';
           } else {
             prompt = landed
               ? 'F – Landen · E – Aussteigen'
-              : 'Q – Hoch · E – Runter · A/D – Lenken · F – Landen';
+              : 'Q – Hoch · E – Runter · Maus – Steuern · F – Landen';
           }
           this.hud = {
             occupied: true,
