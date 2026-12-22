@@ -2,7 +2,7 @@
 // Orte (Tankstellen, Tuning-Werkstatt, Waffenladen, Kleiderladen, Kiosks,
 // Club) sowie der Spieler als Pfeil in Blickrichtung.
 
-import { AIRPORT, BLOCKS, BUILDINGS, CLUB_SITE, GAS_STATIONS, GRID_LINES, SHOPS } from '../world/cityLayout';
+import { AIRPORT, BLOCKS, BUILDINGS, CLUB_SITE, GAS_STATIONS, GRID_LINES, SHOPS, WORKSHOP_SITE } from '../world/cityLayout';
 
 const SIZE = 180;
 // Kartenausschnitt: deckt die ganze Stadt und den Flughafen ab (einheitlicher Massstab).
@@ -143,6 +143,7 @@ export class Minimap {
       if (st) badge(s.x, s.z, st.label, st.color);
     }
     if (clubDoor) badge(clubDoor.x, clubDoor.z, 'U', '#b06bff');
+    badge(WORKSHOP_SITE.doorX, WORKSHOP_SITE.z0 - 2.2, 'T', '#7cff6b');
 
     // --- Spieler: Pfeil in Blickrichtung (vorne = sin/cos yaw).
     const cx = px(Math.max(MIN, Math.min(MAX, playerX)));

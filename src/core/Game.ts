@@ -252,6 +252,7 @@ export class Game {
       applyCustomization: (c) => this.vehicle?.applyCustomization(c),
       lowriderJump: (mode) => this.vehicle?.lowriderJump(mode),
     });
+    this.scene.add(this.workshop.group, this.workshop.exteriorGroup);
     this.workshop.setTerrainBoxes(this.terrain.boxes);
     this.vehicle.applyCustomization(this.workshop.customization());
 
@@ -659,12 +660,8 @@ export class Game {
     const action = this.nowMs < this.actionMsgUntil ? this.actionMsg : '';
     // Prompt nur aus dem aktiven Bereich (drinnen oder draussen).
     let prompt = action || interiorPrompt;
-    if (!prompt) {
-      if (this.interior === 'none') {
-        prompt = this.club?.getPrompt() || this.workshop?.getPrompt() || this.shopPrompt || this.trafficPrompt || (v?.prompt ?? '');
-      } else if (this.interior === 'club') {
-        prompt = v?.prompt ?? '';
-      }
+    if (!prompt && this.interior === 'none') {
+      prompt = this.club?.getPrompt() || this.workshop?.getPrompt() || this.shopPrompt || this.trafficPrompt || (v?.prompt ?? '');
     }
     this.hud.update({
       fps: this.stats.fps,
@@ -775,6 +772,8 @@ export class Game {
     if (this.vehicle) this.vehicle.model.group.visible = !hidden;
     // Die Club-Gruppe enthält auch den Innen-Chunk: nur in der Werkstatt ausblenden.
     if (this.club) this.club.exteriorGroup.visible = kind !== 'workshop';
+    // Die Aussenfassade der Werkstatt nur im Club ausblenden (drinnen regelt die Werkstatt selbst).
+    if (this.workshop) this.workshop.exteriorGroup.visible = kind !== 'club';
     if (this.explosionMesh) this.explosionMesh.visible = !hidden && this.explosionT > 0;
   }
 

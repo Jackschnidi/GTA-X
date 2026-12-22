@@ -347,10 +347,47 @@ export const CLUB_EXTERIOR_COLLIDERS: ColliderBox[] = (() => {
   ];
 })();
 
+/**
+ * Bestehendes Stadthaus, in dem die Tuning-Werkstatt „Turbo-Schmiede“ steckt.
+ * Nahe beim Startpunkt, Vorderkante auf der Bauflucht, Türnische an der Nordseite.
+ */
+export const WORKSHOP_SITE = (() => {
+  const inBlock = (b: { x: number; z: number; d: number }): boolean => {
+    const bl = BLOCKS.find((k) => b.x > k.x0 && b.x < k.x1 && b.z > k.z0 && b.z < k.z1);
+    if (!bl || bl.kind === 'gas' || bl.kind === 'park' || bl.kind === 'plaza') return false;
+    return Math.abs(b.z - b.d / 2 - (bl.z0 + 5.5)) < 1.2;
+  };
+  const candidates = BUILDINGS.filter(
+    (b) =>
+      b !== CLUB_SITE.building &&
+      b.w >= 10 && b.w <= 32 && b.d >= 10 && b.d <= 32 &&
+      Math.abs(b.x) < 480 && inBlock(b),
+  );
+  candidates.sort((a, b) => Math.hypot(a.x - 13.5, a.z - 50) - Math.hypot(b.x - 13.5, b.z - 50));
+  const b = candidates[0] ?? { x: -30.3, z: 30.3, w: 28.6, d: 28.6, h: 45.4, kind: 'modern' as const, color: 0x2dd4bf };
+  const x0 = b.x - b.w / 2;
+  const x1 = b.x + b.w / 2;
+  const z0 = b.z - b.d / 2;
+  const z1 = b.z + b.d / 2;
+  return { building: b, x0, x1, z0, z1, h: b.h, doorX: b.x, doorHalf: 1.45, recess: 1.6 };
+})();
+
+/** Kollision des Werkstatt-Gebäudes mit begehbarer Türnische an der Vorderseite. */
+export const WORKSHOP_EXTERIOR_COLLIDERS: ColliderBox[] = (() => {
+  const s = WORKSHOP_SITE;
+  const top = s.h + 3;
+  return [
+    { minX: s.x0, maxX: s.doorX - s.doorHalf, minZ: s.z0, maxZ: s.z1, bottom: 0, top },
+    { minX: s.doorX + s.doorHalf, maxX: s.x1, minZ: s.z0, maxZ: s.z1, bottom: 0, top },
+    { minX: s.doorX - s.doorHalf, maxX: s.doorX + s.doorHalf, minZ: s.z0 + s.recess, maxZ: s.z1, bottom: 0, top },
+  ];
+})();
+
 export function allColliders(): ColliderBox[] {
   const out: ColliderBox[] = [];
   for (const b of BUILDINGS) {
-    if (b === CLUB_SITE.building) continue; // wird als begehbares Zunfthaus separat kollidiert
+    // Club und Werkstatt werden als begehbare Häuser separat kollidiert.
+    if (b === CLUB_SITE.building || b === WORKSHOP_SITE.building) continue;
     const bottom = b.bottom ?? 0;
     let top = b.h;
     if (b.kind === 'tower') top = b.h + 3.0;
@@ -358,6 +395,7 @@ export function allColliders(): ColliderBox[] {
     out.push({ minX: b.x - b.w / 2, maxX: b.x + b.w / 2, minZ: b.z - b.d / 2, maxZ: b.z + b.d / 2, bottom, top: bottom + top });
   }
   for (const c of CLUB_EXTERIOR_COLLIDERS) out.push({ ...c });
+  for (const c of WORKSHOP_EXTERIOR_COLLIDERS) out.push({ ...c });
   for (const l of LANDMARK_BOXES) {
     out.push({ minX: l.x0, maxX: l.x1, minZ: l.z0, maxZ: l.z1, bottom: l.bottom ?? 0, top: l.top });
   }
@@ -447,20 +485,6 @@ export const SHOPS: ShopDef[] = [
       { id: 'outfit-neon', name: 'Neon-Outfit', price: 60, desc: 'Magenta Jacke, Neon-Akzente', effect: 'outfit', value: 'neon' },
       { id: 'outfit-polar', name: 'Polar-Outfit', price: 90, desc: 'Cyan Jacke, helle Hose', effect: 'outfit', value: 'polar' },
       { id: 'outfit-formal', name: 'Abendanzug', price: 120, desc: 'Dunkler Anzug, goldene Akzente', effect: 'outfit', value: 'formal' },
-    ],
-  },
-  {
-    id: 'tuning-markt',
-    name: 'Turbo-Schmiede',
-    kind: 'tuning',
-    x: 70,
-    z: 30,
-    yaw: 0,
-    color: 0x7cff6b,
-    items: [
-      { id: 'turbo-1', name: 'Turbo Stufe 1', price: 180, desc: 'Mehr Motorleistung für Auto und Flug', effect: 'tuning', value: 1.12 },
-      { id: 'turbo-2', name: 'Turbo Stufe 2', price: 320, desc: 'Deutlich stärkerer Motor', effect: 'tuning', value: 1.25 },
-      { id: 'turbo-3', name: 'Renn-Tuning', price: 520, desc: 'Maximale Leistung', effect: 'tuning', value: 1.4 },
     ],
   },
   {

@@ -5,7 +5,7 @@
 
 import * as THREE from 'three/webgpu';
 import type { BoxCollider } from '../world/TestTerrain';
-import { SHOPS } from '../world/cityLayout';
+import { WORKSHOP_SITE } from '../world/cityLayout';
 import { CAR_COLORS, DEFAULT_CAR_CUSTOMIZATION, VehicleModel, type CarCustomization, type LowriderJump } from '../vehicle/VehicleModel';
 
 export const WORKSHOP = {
@@ -84,7 +84,9 @@ export class WorkshopSystem {
   private readonly cb: WorkshopCallbacks;
   readonly entrance: { x: number; z: number };
 
-  private group: THREE.Group | null = null;
+  readonly group = new THREE.Group();
+  readonly exteriorGroup = new THREE.Group();
+  private built = false;
   private boxes: BoxCollider[] = [];
   private attached = false;
   private inside = false;
@@ -104,8 +106,12 @@ export class WorkshopSystem {
 
   constructor(cb: WorkshopCallbacks) {
     this.cb = cb;
-    const shop = SHOPS.find((s) => s.kind === 'tuning');
-    this.entrance = { x: shop?.x ?? 70, z: shop?.z ?? 30 };
+    this.entrance = { x: WORKSHOP_SITE.doorX, z: WORKSHOP_SITE.z0 - 2.4 };
+    this.group.name = 'WorkshopInterior';
+    this.group.position.set(WORKSHOP.origin.x, WORKSHOP.origin.y, WORKSHOP.origin.z);
+    this.group.visible = false;
+    this.exteriorGroup.name = 'WorkshopExterior';
+    this.buildExterior();
     this.load();
 
     const panel = document.createElement('div');
@@ -199,11 +205,9 @@ export class WorkshopSystem {
   // ------------------------------------------------------------ Innenraum (lazy)
 
   private build(): void {
-    if (this.group) return;
-    const grp = new THREE.Group();
-    grp.name = 'WorkshopInterior';
-    grp.position.set(WORKSHOP.origin.x, WORKSHOP.origin.y, WORKSHOP.origin.z);
-    this.group = grp;
+    if (this.built) return;
+    this.built = true;
+    const grp = this.group;
 
     const o = new Buf();
     const g = new Buf();
@@ -276,6 +280,8 @@ export class WorkshopSystem {
     const l3 = new THREE.PointLight(0xffb454, 22, 16, 1.6);
     l3.position.set(6, 4, -4);
     grp.add(l1, l2, l3);
+    // Grundhelligkeit, damit die Werkstatt auch ohne Schattenwurf klar sichtbar ist.
+    grp.add(new THREE.HemisphereLight(0xffe8d0, 0x33302a, 1.4));
     this.lamp = l1;
 
     // Vorschau-Auto (zeigt die aktuelle Personalisierung).
@@ -317,12 +323,12 @@ export class WorkshopSystem {
 
   private enter(): void {
     if (this.inside) return;
-    if (!this.group) this.build();
+    if (!this.built) this.build();
     this.attach(true);
     this.inside = true;
-    if (this.group) this.group.visible = true;
+    this.group.visible = true;
     this.cb.onInsideChange(true);
-    this.cb.teleport(WORKSHOP.origin.x, WORKSHOP.origin.z + 5.6, WORKSHOP.origin.y + 0.1);
+    this.cb.teleport(WORKSHOP.origin.x, WORKSHOP.origin.z + 3.8, WORKSHOP.origin.y + 0.1);
   }
 
   exit(silent = false): void {
@@ -330,9 +336,9 @@ export class WorkshopSystem {
     this.closePanel();
     this.inside = false;
     this.attach(false);
-    if (this.group) this.group.visible = false;
+    this.group.visible = false;
     this.cb.onInsideChange(false);
-    if (!silent) this.cb.teleport(this.entrance.x, this.entrance.z + 2.4);
+    if (!silent) this.cb.teleport(this.entrance.x, this.entrance.z);
   }
 
   forceExit(): void {
@@ -341,24 +347,15 @@ export class WorkshopSystem {
 
   // ------------------------------------------------------------ Interaktion
 
+  /** E-Taste: Panel schliessen oder an der Werkbank das Auto personalisieren. */
   interact(): boolean {
     if (this.panelOpen) {
       this.closePanel();
       return true;
     }
-    if (!this.inside) {
-      if (Math.hypot(this.px - this.entrance.x, this.pz - this.entrance.z) < 4.2) {
-        this.enter();
-        return true;
-      }
-      return false;
-    }
+    if (!this.inside) return false;
     const lx = this.px - WORKSHOP.origin.x;
     const lz = this.pz - WORKSHOP.origin.z;
-    if (lz > 5.5 && Math.abs(lx) < 2.6) {
-      this.exit();
-      return true;
-    }
     if (Math.hypot(lx + 6.7, lz + 4.5) < 2.8) {
       this.openPanel();
       return true;
@@ -623,28 +620,146 @@ export class WorkshopSystem {
 
   // ------------------------------------------------------------ Update
 
-  update(dt: number, nowMs: number, px: number, _py: number, pz: number): void {
+  update(dt: number, nowMs: number, px: number, py: number, pz: number): void {
     this.px = px; this.pz = pz;
-    if (this.group && this.group.visible) {
+    if (this.group.visible) {
       if (this.turntable) this.turntable.rotation.z += dt * 0.4;
       if (this.lamp) this.lamp.intensity = 40 + Math.sin(nowMs * 0.003) * 4;
       this.preview?.updateLowrider(dt);
     }
     if (!this.inside) {
-      this.prompt = Math.hypot(px - this.entrance.x, pz - this.entrance.z) < 4.2
-        ? 'E – Turbo-Schmiede (Werkstatt) betreten'
-        : '';
+      // Hineinlaufen in die Türnische betritt die Werkstatt (wie beim Nachtclub).
+      const S = WORKSHOP_SITE;
+      const inDoorway =
+        Math.abs(py) < 2.5 &&
+        Math.abs(px - S.doorX) <= S.doorHalf + 0.15 &&
+        pz > S.z0 - 1.2 && pz < S.z0 + S.recess + 0.5;
+      if (inDoorway) {
+        this.enter();
+        this.prompt = '';
+        return;
+      }
+      const near = Math.abs(py) < 3 && Math.hypot(px - this.entrance.x, pz - this.entrance.z) < 5.6;
+      this.prompt = near ? 'Eingang – gehe hinein' : '';
+      return;
+    }
+    const lx = px - WORKSHOP.origin.x;
+    const lz = pz - WORKSHOP.origin.z;
+    const ly = py - WORKSHOP.origin.y;
+    // Hinauslaufen durch das Ausgangsportal im Süden.
+    if (Math.abs(ly) < 1.6 && Math.abs(lx) < 1.7 && lz > 6.3) {
+      this.exit();
+      this.prompt = '';
       return;
     }
     if (this.panelOpen) {
       this.prompt = 'Esc – Werkstatt-Panel schliessen';
       return;
     }
-    const lx = px - WORKSHOP.origin.x;
-    const lz = pz - WORKSHOP.origin.z;
-    if (lz > 5.2 && Math.abs(lx) < 2.8) this.prompt = 'E – Werkstatt verlassen';
-    else if (Math.hypot(lx + 6.7, lz + 4.5) < 2.8) this.prompt = 'E – Auto personalisieren';
-    else this.prompt = '';
+    this.prompt = Math.hypot(lx + 6.7, lz + 4.5) < 2.8 ? 'E – Auto personalisieren' : '';
+  }
+
+  /** Aussenansicht: bestehendes Stadthaus mit Garage-Tor, Neonrahmen und Schild. */
+  private buildExterior(): void {
+    const S = WORKSHOP_SITE;
+    const gx = this.exteriorGroup;
+    const o = new Buf();
+    const g = new Buf();
+    const { x0, x1, z0, z1, h, doorX, doorHalf, recess } = S;
+    const wall = 0x4a5568;
+    const steel = 0x232b38;
+    const accent = 0xffb454;
+    const cyan = 0x2fe0ff;
+
+    // Gebäudekörper mit offener Türnische an der Nordseite.
+    o.box(x0, doorX - doorHalf, 0, h, z0, z1, wall);
+    o.box(doorX + doorHalf, x1, 0, h, z0, z1, wall);
+    o.box(doorX - doorHalf, doorX + doorHalf, 3.8, h, z0, z1, wall);
+    o.box(x0, x1, 0, h, z0 + recess, z1, wall);
+    // Flachdach mit Technik-Aufsatz.
+    o.box(x0 - 0.4, x1 + 0.4, h, h + 0.8, z0 - 0.4, z1 + 0.4, steel);
+    o.box(doorX - 3, doorX + 3, h + 0.8, h + 2.0, z0 + 4, z0 + 9, 0x2c3648);
+    // Stahlbänder an der Front.
+    for (const by of [4.6, 9.0, 13.4]) {
+      if (by < h) o.box(x0, x1, by - 0.2, by + 0.2, z0 - 0.16, z0, steel);
+    }
+    // Fenster (Werkstatt-Atmosphäre, warmes Licht).
+    for (let wy = 6.4; wy < h - 2.6; wy += 4.4) {
+      for (const fx of [x0 + S.building.w * 0.2, x0 + S.building.w * 0.8]) {
+        if (Math.abs(fx - doorX) < 4.2) continue;
+        g.box(fx - 1.2, fx + 1.2, wy - 0.9, wy + 0.9, z0 - 0.1, z0 + 0.02, 0xffd9a0);
+        o.box(fx - 1.34, fx + 1.34, wy - 1.05, wy - 0.9, z0 - 0.16, z0 + 0.02, steel);
+      }
+      g.box(x0 - 0.04, x0 + 0.04, wy - 0.7, wy + 0.7, S.building.z - 1.6, S.building.z + 1.6, 0xffd9a0);
+      g.box(x1 - 0.04, x1 + 0.04, wy - 0.7, wy + 0.7, S.building.z - 1.6, S.building.z + 1.6, 0xffd9a0);
+    }
+    // Garagen-Tor: Türnische mit Neonrahmen und orangem Licht im Inneren.
+    const dz0 = z0 + recess;
+    o.box(doorX - doorHalf, doorX - doorHalf + 0.16, 0, 3.8, z0, dz0, 0x191f2a);
+    o.box(doorX + doorHalf - 0.16, doorX + doorHalf, 0, 3.8, z0, dz0, 0x191f2a);
+    o.box(doorX - doorHalf, doorX + doorHalf, 3.65, 3.8, z0, dz0, 0x191f2a);
+    o.box(doorX - doorHalf + 0.16, doorX + doorHalf - 0.16, 0, 3.65, dz0 - 0.12, dz0, 0x141a24);
+    // Gerolltes Tor (halb offen) über der Nische.
+    o.box(doorX - doorHalf + 0.2, doorX + doorHalf - 0.2, 3.1, 3.6, z0 + 0.15, z0 + 0.35, 0x39465a);
+    g.box(doorX - 0.1, doorX + 0.1, 0, 3.6, dz0 - 0.2, dz0 - 0.12, accent);
+    g.box(doorX - doorHalf + 0.2, doorX + doorHalf - 0.2, 0.02, 0.08, z0 - 0.05, dz0, accent);
+    g.box(doorX - doorHalf - 0.2, doorX - doorHalf - 0.04, 0, 4.0, z0 - 0.2, z0 - 0.05, cyan);
+    g.box(doorX + doorHalf + 0.04, doorX + doorHalf + 0.2, 0, 4.0, z0 - 0.2, z0 - 0.05, cyan);
+    g.box(doorX - doorHalf - 0.2, doorX + doorHalf + 0.2, 3.85, 4.15, z0 - 0.2, z0 - 0.05, accent);
+    // Warnstreifen neben dem Tor.
+    for (let i = 0; i < 4; i++) {
+      g.box(doorX - doorHalf - 0.75, doorX - doorHalf - 0.3, 0.4 + i * 0.6, 0.7 + i * 0.6, z0 - 0.12, z0, i % 2 === 0 ? 0xffd23f : 0x1c2532);
+      g.box(doorX + doorHalf + 0.3, doorX + doorHalf + 0.75, 0.4 + i * 0.6, 0.7 + i * 0.6, z0 - 0.12, z0, i % 2 === 0 ? 0xffd23f : 0x1c2532);
+    }
+    // Reifenstapel und Werkzeugkisten vor der Garage (nur Deko, ausserhalb der Fahrbahn).
+    for (let i = 0; i < 3; i++) {
+      o.box(x0 + 1.6, x0 + 2.6, i * 0.3, i * 0.3 + 0.28, z0 - 1.1, z0 - 0.1, 0x15181d);
+    }
+    o.box(x1 - 2.8, x1 - 1.2, 0, 0.8, z0 - 1.2, z0 - 0.2, 0x9a3b2a);
+    g.box(x1 - 2.85, x1 - 1.15, 0.55, 0.62, z0 - 1.25, z0 - 0.18, accent);
+
+    const opaque = new THREE.Mesh(o.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.2 }));
+    opaque.name = 'WorkshopFacade';
+    opaque.castShadow = true;
+    opaque.receiveShadow = true;
+    const glow = new THREE.Mesh(g.build(), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
+    glow.name = 'WorkshopFacadeNeon';
+    gx.add(opaque, glow);
+
+    // Leuchtschild „TURBO-SCHMIEDE“ über dem Tor.
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#0d141f';
+      ctx.fillRect(0, 0, 512, 128);
+      ctx.strokeStyle = '#ffb454';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, 504, 120);
+      ctx.font = '800 58px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = '#ffb454';
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = '#fff3e0';
+      ctx.fillText('TURBO-SCHMIEDE', 256, 56, 480);
+      ctx.shadowColor = '#2fe0ff';
+      ctx.fillStyle = '#2fe0ff';
+      ctx.font = '700 26px "Segoe UI", Arial, sans-serif';
+      ctx.fillText('WERKSTATT · TUNING · LOWRIDER', 256, 100, 480);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const signW = Math.min(10, S.building.w * 0.8);
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(signW, signW * 0.25),
+      new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, side: THREE.DoubleSide }),
+    );
+    sign.name = 'WorkshopSign';
+    sign.position.set(doorX, Math.min(h - 1.4, 6.2), z0 - 0.22);
+    sign.rotation.y = Math.PI;
+    gx.add(sign);
   }
 
   debug(): { inside: boolean; panelOpen: boolean; customization: CarCustomization; money: number } {
