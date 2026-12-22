@@ -1,0 +1,22 @@
+{
+  "name": "eldorado",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "ElDorado – futuristisches Open-World-Spiel im Browser (Three.js WebGPU/WebGL2, Rapier, TypeScript)",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}
