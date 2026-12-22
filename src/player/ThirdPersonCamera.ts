@@ -18,8 +18,14 @@ export class ThirdPersonCamera {
   private readonly camPos = new THREE.Vector3();
   private initialised = false;
   private shake = 0;
+  private bounds: { minX: number; maxX: number; minZ: number; maxZ: number; minY: number; maxY: number } | null = null;
 
   constructor(readonly camera: THREE.PerspectiveCamera) {}
+
+  /** Hält die Kamera in einem Raum (für Innenräume wie Club/Werkstatt). null = keine Grenzen. */
+  setBounds(bounds: { minX: number; maxX: number; minZ: number; maxZ: number; minY: number; maxY: number } | null): void {
+    this.bounds = bounds;
+  }
 
   addLook(dx: number, dy: number): void {
     const sens = 0.0023;
@@ -48,11 +54,18 @@ export class ThirdPersonCamera {
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
 
-    const desiredX = this.focusPoint.x - fx * cp * this.distance;
-    const desiredZ = this.focusPoint.z - fz * cp * this.distance;
+    let desiredX = this.focusPoint.x - fx * cp * this.distance;
+    let desiredZ = this.focusPoint.z - fz * cp * this.distance;
     let desiredY = this.focusPoint.y + sp * this.distance;
-    const minY = terrainHeight(desiredX, desiredZ) + 0.7;
-    if (desiredY < minY) desiredY = minY;
+    const b = this.bounds;
+    if (b) {
+      desiredX = Math.min(b.maxX, Math.max(b.minX, desiredX));
+      desiredZ = Math.min(b.maxZ, Math.max(b.minZ, desiredZ));
+      desiredY = Math.min(b.maxY, Math.max(b.minY, desiredY));
+    } else {
+      const minY = terrainHeight(desiredX, desiredZ) + 0.7;
+      if (desiredY < minY) desiredY = minY;
+    }
 
     if (!this.initialised) {
       this.initialised = true;
@@ -65,8 +78,14 @@ export class ThirdPersonCamera {
       this.camPos.z += (desiredZ - this.camPos.z) * kp;
     }
 
-    const groundY = terrainHeight(this.camPos.x, this.camPos.z) + 0.6;
-    if (this.camPos.y < groundY) this.camPos.y = groundY;
+    if (b) {
+      this.camPos.x = Math.min(b.maxX, Math.max(b.minX, this.camPos.x));
+      this.camPos.y = Math.min(b.maxY, Math.max(b.minY, this.camPos.y));
+      this.camPos.z = Math.min(b.maxZ, Math.max(b.minZ, this.camPos.z));
+    } else {
+      const groundY = terrainHeight(this.camPos.x, this.camPos.z) + 0.6;
+      if (this.camPos.y < groundY) this.camPos.y = groundY;
+    }
 
     this.camera.position.copy(this.camPos);
     if (this.shake > 0.001) {

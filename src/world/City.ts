@@ -8,6 +8,7 @@ import {
   AIRPORT,
   BLOCKS,
   BUILDINGS,
+  CLUB_SITE,
   GAS_STATIONS,
   LANDMARKS,
   ROADS,
@@ -203,6 +204,8 @@ export class City {
     const n = this.glow;
     let bi = 0;
     for (const bd of BUILDINGS) {
+      // Das Club-Gebäude (Vanilla Unicorn) wird von ClubSystem als begehbares Zunfthaus gebaut.
+      if (bd === CLUB_SITE.building) continue;
       const x0 = bd.x - bd.w / 2;
       const x1 = bd.x + bd.w / 2;
       const z0 = bd.z - bd.d / 2;

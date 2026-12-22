@@ -2,7 +2,7 @@
 
 import './style.css';
 import { Game, type CityDebugInfo, type GameSnapshot, type WorkshopDebugInfo } from './core/Game';
-import type { ClubDebugInfo } from './club/ClubSystem';
+import { CLUB, type ClubDebugInfo } from './club/ClubSystem';
 import type { CarCustomization } from './vehicle/VehicleModel';
 import type { QualityLevel } from './core/config';
 import type { SampleResult } from './core/Stats';
@@ -38,6 +38,10 @@ const api = {
   crime: (stars = 1): boolean => game.crimeFromApi(stars),
   // Nachtclub & Werkstatt
   club: (): ClubDebugInfo | null => game.clubDebug(),
+  clubDoor: (): { x: number; z: number; entranceX: number; entranceZ: number; site: { x0: number; x1: number; z0: number; z1: number } } => ({
+    x: CLUB.door.x, z: CLUB.door.z, entranceX: CLUB.entrance.x, entranceZ: CLUB.entrance.z,
+    site: { x0: CLUB.site.x0, x1: CLUB.site.x1, z0: CLUB.site.z0, z1: CLUB.site.z1 },
+  }),
   workshop: (): WorkshopDebugInfo | null => game.workshopDebug(),
   customization: (): CarCustomization | null => game.workshopDebug()?.customization ?? null,
   setOutfit: (id: string): void => game.setOutfitFromApi(id),

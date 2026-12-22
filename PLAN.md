@@ -251,7 +251,8 @@ Messung: `window.__eldorado.sample(sekunden)` misst FPS (Durchschnitt, 1-%-Low),
 
 ## Neue Anforderungen (M8 – Nachtclub, Werkstatt, Fahrgefuehl, Minimap)
 
-- [x] Nachtclub „Vanilla Unicorn": schmales Zunfthaus auf dem Markt-Platz (Aussen-Fassade 54–66 / 102–109.5, Kollision), Holo-Einhorn-Schild (eigene Canvas-Textur), Warteschlange, 2 Türsteher-Roboter (Dresscode: nicht Standard-Outfit).
+- [x] Nachtclub „Vanilla Unicorn" steckt jetzt in einem bestehenden Altstadt-Gebäude (`CLUB_SITE` in cityLayout, aus BUILDINGS herausgenommen und als begehbares Zunfthaus gebaut, Front auf der Bauflucht). Eingang ist eine begehbare Türnische mit Portal: Hineinlaufen betritt den Club (Dresscode: nicht Standard-Outfit), Hinauslaufen durch das Südportal führt zurück. Holo-Einhorn-Schild, Warteschlange, 2 Türsteher-Roboter.
+- [x] Innenraum wird wirklich gerendert (Chunk hängt in der Szene; Kamera wird im Raum gehalten, Hemisphärenlicht + 5 Punktlichter). Geprüft per Screenshot: Tanzfläche, Gäste, Bühne, Lichtkegel sichtbar, ~144 Draw Calls innen.
 - [x] Innen-Chunk `src/club/ClubSystem.ts` wird erst beim Betreten gebaut (y = 300): Haupthalle, Bühne mit 4 Tänzern (Skelett-Hierarchien, jugendfreie Kostüme), Bar, Sitznischen, DJ-Kanzel mit Beat-Visualizer, VIP-Galerie mit Glasboden + Treppe, 5 PointLights, Rauch, Lichtkegel (nur ab Mittel), Spiegelkugel, 24 Gäste per Instancing mit 3 LODs.
 - [x] Gameplay: Holo-Armband, Waffen am Eingang gesperrt, Bar-Getränke (Sprint-/Sprung-Buff), Tanz-Rhythmusspiel (A/S/D im Takt), Drohnenrennen (7 Ringe), Quest-Kette (Kurier 640/540, Prototyp -420/420, Lufttaxi-Verfolgung 15 s), Randale → nach 2 Schlägen 3 Sicherheitsdrohnen + Fahndung, Ruf + Geld in IndexedDB (`eldorado-club`).
 - [x] Audio `src/club/ClubAudio.ts` (Web Audio, Lowpass beim Betreten).

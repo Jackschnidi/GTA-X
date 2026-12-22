@@ -23,7 +23,7 @@ import { PoliceSystem } from '../actors/PoliceSystem';
 import { ShopSystem } from '../shop/ShopSystem';
 import { WeaponSystem } from '../shop/WeaponSystem';
 import { BLOCKS, BUILDINGS, SHOPS, allColliders, type ColliderBox } from '../world/cityLayout';
-import { ClubSystem, CLUB, CLUB_EXTERIOR_COLLIDERS, type ClubDebugInfo } from '../club/ClubSystem';
+import { ClubSystem, CLUB, type ClubDebugInfo } from '../club/ClubSystem';
 import { WorkshopSystem } from '../shop/WorkshopSystem';
 import type { CarCustomization } from '../vehicle/VehicleModel';
 import { Hud } from '../ui/Hud';
@@ -219,11 +219,8 @@ export class Game {
     this.shops.onTuningChange = (power) => this.vehicle?.setTuning(power);
     this.shops.onOutfitChange = (id) => this.player.setOutfit(id);
 
-    // Nachtclub „Vanilla Unicorn“: Fassade + Aussen-Kollision; das Innere wird erst beim Betreten gebaut.
-    for (const b of CLUB_EXTERIOR_COLLIDERS) {
-      this.terrain.boxes.push({ ...b });
-      this.buildingColliders.push({ ...b });
-    }
+    // Nachtclub „Vanilla Unicorn“ steckt in einem bestehenden Altstadt-Gebäude.
+    // Die Kollision des Hauses samt begehbarer Türnische kommt bereits aus allColliders().
     this.club = new ClubSystem({
       getMoney: () => this.shops?.wallet.money ?? 0,
       setMoney: (v) => this.shops?.setMoney(v),
@@ -696,6 +693,20 @@ export class Game {
   private setInterior(kind: 'none' | 'club' | 'workshop'): void {
     this.interior = kind;
     const hidden = kind !== 'none';
+    // Kamera im Raum halten, damit sie nicht hinter der Wand steht und nichts zeigt.
+    if (kind === 'club') {
+      this.camCtl.setBounds({ minX: -19.0, maxX: 19.0, minZ: -29.0, maxZ: 29.0, minY: 301.0, maxY: 308.2 });
+      this.camCtl.yaw = 0;
+      this.camCtl.pitch = 0.28;
+      this.camCtl.snap();
+    } else if (kind === 'workshop') {
+      this.camCtl.setBounds({ minX: 191.0, maxX: 209.0, minZ: -6.8, maxZ: 6.8, minY: 301.0, maxY: 305.4 });
+      this.camCtl.yaw = 0;
+      this.camCtl.pitch = 0.28;
+      this.camCtl.snap();
+    } else {
+      this.camCtl.setBounds(null);
+    }
     if (this.terrain) this.terrain.group.visible = !hidden;
     if (this.npcs) this.npcs.group.visible = !hidden;
     if (this.traffic) this.traffic.group.visible = !hidden;
@@ -704,7 +715,8 @@ export class Game {
     if (this.shops) this.shops.group.visible = !hidden;
     if (this.weapons) this.weapons.group.visible = !hidden;
     if (this.vehicle) this.vehicle.model.group.visible = !hidden;
-    if (this.club) this.club.exteriorGroup.visible = !hidden;
+    // Die Club-Gruppe enthält auch den Innen-Chunk: nur in der Werkstatt ausblenden.
+    if (this.club) this.club.exteriorGroup.visible = kind !== 'workshop';
     if (this.explosionMesh) this.explosionMesh.visible = !hidden && this.explosionT > 0;
   }
 

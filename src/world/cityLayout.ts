@@ -299,7 +299,7 @@ export const LANDMARK_BOXES: LandmarkBox[] = [
   { x0: 668, z0: 434, x1: 748, z1: 486, top: 14 },
 ];
 
-// ---------------------------------------------------------------- Kollision
+// ---------------------------------------------------------------- Nachtclub-Gebäude
 
 export interface ColliderBox {
   minX: number;
@@ -310,15 +310,54 @@ export interface ColliderBox {
   top: number;
 }
 
+/**
+ * Das bestehende Altstadt-Gebäude, in dem der Club „Vanilla Unicorn“ steckt.
+ * Es wird aus der normalen Gebäudeliste herausgenommen und als begehbares
+ * Zunfthaus mit Türnische an der Strassenseite (z0) gebaut.
+ */
+export const CLUB_SITE = (() => {
+  // Nur echte Altstadt-Blöcke (habitat) nehmen, und dort ein Haus direkt an der
+  //Strassenseite (Vorderkante auf der Bauflucht), damit man hineinlaufen kann.
+  const inHabitatBlock = (b: { x: number; z: number; d: number }): boolean => {
+    const bl = BLOCKS.find((k) => b.x > k.x0 && b.x < k.x1 && b.z > k.z0 && b.z < k.z1);
+    if (!bl || bl.kind !== 'habitat') return false;
+    const lotFront = bl.z0 + 5.5;
+    return Math.abs(b.z - b.d / 2 - lotFront) < 1.2;
+  };
+  const candidates = BUILDINGS.filter(
+    (b) => b.kind === 'old' && b.w >= 10 && b.w <= 30 && b.d >= 10 && b.d <= 30 && Math.abs(b.x) < 240 && inHabitatBlock(b),
+  );
+  candidates.sort((a, b) => Math.hypot(a.x, a.z - 390) - Math.hypot(b.x, b.z - 390));
+  const b = candidates[0] ?? { x: -30.3, z: 390.3, w: 28.6, d: 28.6, h: 25.6, kind: 'old' as const, color: 0xffa552 };
+  const x0 = b.x - b.w / 2;
+  const x1 = b.x + b.w / 2;
+  const z0 = b.z - b.d / 2;
+  const z1 = b.z + b.d / 2;
+  return { building: b, x0, x1, z0, z1, h: b.h, doorX: b.x, doorHalf: 1.35, recess: 1.5 };
+})();
+
+/** Kollision des Club-Gebäudes: volle Box, aber mit begehbarer Türnische an der Vorderseite. */
+export const CLUB_EXTERIOR_COLLIDERS: ColliderBox[] = (() => {
+  const s = CLUB_SITE;
+  const top = s.h + 3;
+  return [
+    { minX: s.x0, maxX: s.doorX - s.doorHalf, minZ: s.z0, maxZ: s.z1, bottom: 0, top },
+    { minX: s.doorX + s.doorHalf, maxX: s.x1, minZ: s.z0, maxZ: s.z1, bottom: 0, top },
+    { minX: s.doorX - s.doorHalf, maxX: s.doorX + s.doorHalf, minZ: s.z0 + s.recess, maxZ: s.z1, bottom: 0, top },
+  ];
+})();
+
 export function allColliders(): ColliderBox[] {
   const out: ColliderBox[] = [];
   for (const b of BUILDINGS) {
+    if (b === CLUB_SITE.building) continue; // wird als begehbares Zunfthaus separat kollidiert
     const bottom = b.bottom ?? 0;
     let top = b.h;
     if (b.kind === 'tower') top = b.h + 3.0;
     if (b.kind === 'modern' && b.w > 12 && b.d > 12) top = b.h + 0.5;
     out.push({ minX: b.x - b.w / 2, maxX: b.x + b.w / 2, minZ: b.z - b.d / 2, maxZ: b.z + b.d / 2, bottom, top: bottom + top });
   }
+  for (const c of CLUB_EXTERIOR_COLLIDERS) out.push({ ...c });
   for (const l of LANDMARK_BOXES) {
     out.push({ minX: l.x0, maxX: l.x1, minZ: l.z0, maxZ: l.z1, bottom: l.bottom ?? 0, top: l.top });
   }

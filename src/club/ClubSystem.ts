@@ -7,11 +7,16 @@ import * as THREE from 'three/webgpu';
 import type { QualityLevel } from '../core/config';
 import type { Input } from '../core/Input';
 import type { BoxCollider } from '../world/TestTerrain';
+import { CLUB_EXTERIOR_COLLIDERS, CLUB_SITE } from '../world/cityLayout';
 import { ClubAudio } from './ClubAudio';
 
+export { CLUB_EXTERIOR_COLLIDERS };
+
+/** Club liegt in einem bestehenden Altstadt-Gebäude; der Eingang ist eine begehbare Türnische. */
 export const CLUB = {
-  door: { x: 60, z: 100.2 },
-  entrance: { x: 60, z: 98.4 },
+  site: CLUB_SITE,
+  door: { x: CLUB_SITE.doorX, z: CLUB_SITE.z0 - 0.4 },
+  entrance: { x: CLUB_SITE.doorX, z: CLUB_SITE.z0 - 2.2 },
   courier: { x: 640, z: 540 },
   prototype: { x: -420, z: 420 },
   origin: { x: 0, y: 300, z: 0 },
@@ -19,10 +24,6 @@ export const CLUB = {
   hz: 30,
   hy: 9,
 } as const;
-
-export const CLUB_EXTERIOR_COLLIDERS: BoxCollider[] = [
-  { minX: 54, maxX: 66, minZ: 102, maxZ: 109.5, bottom: 0, top: 14 },
-];
 
 export interface ClubCallbacks {
   getMoney(): number;
@@ -241,7 +242,7 @@ export class ClubSystem {
 
   // Spielerposition (letzter Frame) und Nähe-Flags
   private px = 0; private py = 0; private pz = 0;
-  private near = { door: false, exit: false, bar: false, owner: false, dance: false, console: false, courier: false, prototype: false };
+  private near = { door: false, doorZone: false, exit: false, bar: false, owner: false, dance: false, console: false, courier: false, prototype: false };
 
   // Buffs
   private sprintUntil = 0; private sprintFactor = 1;
@@ -343,39 +344,78 @@ export class ClubSystem {
   // ================================================================ Aussenbereich
 
   private buildExterior(): void {
+    const S = CLUB_SITE;
     const o = new Buf();
     const g = new Buf();
     const gx = this.exteriorGroup;
+    const z0 = S.z0;
+    const z1 = S.z1;
+    const x0 = S.x0;
+    const x1 = S.x1;
+    const h = S.h;
+    const top = h + 1.4;
 
-    // Schmales Zunfthaus (12 × 14 m) auf dem Platz, Front nach Süden (-Z).
-    o.box(54, 66, 0, 14, 102, 109.5, 0x3a2a55);
-    o.box(53.7, 66.3, 13.6, 14.4, 101.6, 109.8, 0x1c1430);
-    // Fachwerk-Balken.
-    for (const bx of [54, 57, 63, 66]) o.box(bx - 0.18, bx + 0.18, 0, 13.6, 101.85, 102.05, 0x1b1428);
-    for (const by of [3.8, 7.2, 10.6]) o.box(54, 66, by - 0.18, by + 0.18, 101.85, 102.05, 0x1b1428);
-    // Fenster mit warmem Licht.
-    for (const [wx, wy] of [[55.4, 5.2], [56.0, 8.6], [63.0, 5.2], [63.6, 8.6], [58.4, 11.0], [61.6, 11.0]] as Array<[number, number]>) {
-      g.box(wx - 0.55, wx + 0.55, wy - 0.7, wy + 0.7, 101.82, 101.95, 0xffd9a0);
-      o.box(wx - 0.68, wx + 0.68, wy + 0.7, wy + 0.82, 101.76, 101.98, 0x1b1428);
+    // --- Zunfthaus-Körper (Altstadt-Optik) mit offener Türnische an der Vorderseite.
+    const wallCol = 0xd9b892;
+    const timber = 0x3a2418;
+    const roofCol = 0x5a2f3a;
+    // Seitenteile links/rechts der Tür.
+    o.box(x0, S.doorX - S.doorHalf, 0, h, z0, z1, wallCol);
+    o.box(S.doorX + S.doorHalf, x1, 0, h, z0, z1, wallCol);
+    // Oberer Teil über der Tür.
+    o.box(S.doorX - S.doorHalf, S.doorX + S.doorHalf, 3.4, h, z0, z1, wallCol);
+    // Hinterer Teil hinter der Nische.
+    o.box(x0, x1, 0, h, z0 + S.recess, z1, wallCol);
+    // Dach + Gauben.
+    o.box(x0 - 0.5, x1 + 0.5, h, top, z0 - 0.5, z1 + 0.5, roofCol);
+    o.box(x0 - 0.2, x1 + 0.2, top, top + 0.5, z0 - 0.2, z1 + 0.2, 0x2a1620);
+    // Fachwerk an der Front.
+    for (const bx of [x0 + 0.3, S.doorX - 3.2, S.doorX + 3.2, x1 - 0.3]) {
+      if (bx > S.doorX - S.doorHalf - 0.4 && bx < S.doorX + S.doorHalf + 0.4) continue;
+      o.box(bx - 0.2, bx + 0.2, 0, h, z0 - 0.14, z0, timber);
     }
-    // Schmaler Eingang mit Neonbogen.
-    g.box(58.4, 61.6, 0, 3.4, 101.8, 101.95, 0x27143f);
-    g.box(58.15, 58.45, 0, 3.7, 101.7, 101.95, 0xff5ad6);
-    g.box(61.55, 61.85, 0, 3.7, 101.7, 101.95, 0x39e6ff);
-    g.box(58.15, 61.85, 3.55, 3.85, 101.7, 101.95, 0xb06bff);
-    g.box(58.5, 61.5, 0.02, 0.08, 101.2, 101.8, 0xff7ae6);
-    // Schildhalterung.
-    o.box(59.2, 60.8, 14.2, 14.5, 102.0, 104.2, 0x1b1428);
+    for (const by of [4.0, 7.4, 10.8, 14.2]) {
+      if (by < h) o.box(x0, x1, by - 0.18, by + 0.18, z0 - 0.16, z0, timber);
+    }
+    // Warme Fenster an der Front und an den Seiten.
+    for (let wy = 5.2; wy < h - 2.2; wy += 3.4) {
+      for (const fx of [x0 + (S.doorX - x0) * 0.28, S.doorX + (x1 - S.doorX) * 0.72]) {
+        g.box(fx - 0.7, fx + 0.7, wy - 0.8, wy + 0.8, z0 - 0.1, z0 + 0.02, 0xffd9a0);
+        o.box(fx - 0.84, fx + 0.84, wy - 0.95, wy - 0.8, z0 - 0.16, z0 + 0.02, timber);
+      }
+      g.box(x0 - 0.04, x0 + 0.04, wy - 0.6, wy + 0.6, S.building.z - 1.2, S.building.z + 1.2, 0xffd9a0);
+      g.box(x1 - 0.04, x1 + 0.04, wy - 0.6, wy + 0.6, S.building.z - 1.2, S.building.z + 1.2, 0xffd9a0);
+    }
 
-    // Warteschlange: Absperrstangen mit Leuchtseil.
+    // --- Begehbare Türnische mit futuristischem Portal (Kontrast zum alten Haus).
+    const dz0 = z0 + S.recess;
+    o.box(S.doorX - S.doorHalf, S.doorX - S.doorHalf + 0.14, 0, 3.4, z0, dz0, 0x1c1330);
+    o.box(S.doorX + S.doorHalf - 0.14, S.doorX + S.doorHalf, 0, 3.4, z0, dz0, 0x1c1330);
+    o.box(S.doorX - S.doorHalf, S.doorX + S.doorHalf, 3.25, 3.4, z0, dz0, 0x1c1330);
+    g.box(S.doorX - 0.08, S.doorX + 0.08, 0, 3.3, dz0 - 0.06, dz0, 0xff5ad6);
+    g.box(S.doorX - S.doorHalf, S.doorX + S.doorHalf, 0.0, 0.06, z0 - 0.04, dz0, 0xff7ae6);
+    const portal = new THREE.Mesh(
+      new THREE.PlaneGeometry(S.doorHalf * 2 - 0.2, 3.2),
+      new THREE.MeshBasicMaterial({ color: 0xff5ad6, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+    );
+    portal.name = 'ClubPortal';
+    portal.position.set(S.doorX, 1.65, dz0 - 0.08);
+    gx.add(portal);
+    // Neonbogen um den Eingang.
+    g.box(S.doorX - S.doorHalf - 0.2, S.doorX - S.doorHalf - 0.05, 0, 3.8, z0 - 0.18, z0 - 0.04, 0xff5ad6);
+    g.box(S.doorX + S.doorHalf + 0.05, S.doorX + S.doorHalf + 0.2, 0, 3.8, z0 - 0.18, z0 - 0.04, 0x39e6ff);
+    g.box(S.doorX - S.doorHalf - 0.2, S.doorX + S.doorHalf + 0.2, 3.65, 3.95, z0 - 0.18, z0 - 0.04, 0xb06bff);
+
+    // --- Warteschlange vor dem Haus (auf dem Gehsteig).
+    const qz = z0 - 2.0;
     for (let i = 0; i < 5; i++) {
-      const bx = 65.2 + i * 2.5;
-      o.box(bx - 0.09, bx + 0.09, 0, 1.1, 100.2, 100.38, 0xb9c4cf);
-      o.box(bx - 0.22, bx + 0.22, 1.08, 1.16, 100.1, 100.46, 0x39e6ff);
-      if (i < 4) g.box(bx, bx + 2.5, 0.92, 0.97, 100.27, 100.32, 0xff5ad6);
+      const bx = S.doorX + 4.2 + i * 2.2;
+      o.box(bx - 0.09, bx + 0.09, 0, 1.1, qz - 0.09, qz + 0.09, 0xb9c4cf);
+      o.box(bx - 0.22, bx + 0.22, 1.08, 1.16, qz - 0.2, qz + 0.2, 0x39e6ff);
+      if (i < 4) g.box(bx, bx + 2.2, 0.92, 0.97, qz - 0.03, qz + 0.03, 0xff5ad6);
     }
 
-    const opaqueMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.12 });
+    const opaqueMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.08 });
     const opaque = new THREE.Mesh(o.build(), opaqueMat);
     opaque.name = 'ClubFacade';
     opaque.castShadow = true;
@@ -384,7 +424,7 @@ export class ClubSystem {
     glow.name = 'ClubFacadeNeon';
     gx.add(opaque, glow);
 
-    // Holo-Einhorn-Schild (eigenes, simples Design als Canvas-Textur).
+    // --- Holo-Einhorn-Schild über dem Eingang (eigenes, simples Canvas-Design).
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 384;
@@ -393,31 +433,27 @@ export class ClubSystem {
       ctx.clearRect(0, 0, 512, 384);
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
-      // Neon-Rahmen.
       ctx.strokeStyle = '#39e6ff';
       ctx.lineWidth = 8;
       ctx.shadowColor = '#39e6ff';
       ctx.shadowBlur = 20;
       ctx.strokeRect(22, 22, 468, 340);
-      // Einhorn-Kopf (Profil nach links) – einfache Linien.
       ctx.strokeStyle = '#ff7ae6';
       ctx.shadowColor = '#ff7ae6';
       ctx.lineWidth = 12;
       ctx.beginPath();
-      ctx.moveTo(300, 250); ctx.lineTo(276, 300); ctx.lineTo(246, 296); // Hals
-      ctx.moveTo(300, 250); ctx.lineTo(320, 196); ctx.lineTo(296, 152); // Hinterkopf
-      ctx.moveTo(296, 152); ctx.lineTo(238, 150); ctx.lineTo(196, 186); // Stirn
-      ctx.lineTo(190, 226); ctx.lineTo(228, 240); ctx.lineTo(272, 232); ctx.lineTo(320, 196); // Schnauze/Kinn
+      ctx.moveTo(300, 250); ctx.lineTo(276, 300); ctx.lineTo(246, 296);
+      ctx.moveTo(300, 250); ctx.lineTo(320, 196); ctx.lineTo(296, 152);
+      ctx.moveTo(296, 152); ctx.lineTo(238, 150); ctx.lineTo(196, 186);
+      ctx.lineTo(190, 226); ctx.lineTo(228, 240); ctx.lineTo(272, 232); ctx.lineTo(320, 196);
       ctx.moveTo(272, 232); ctx.lineTo(300, 250);
       ctx.stroke();
-      // Horn.
       ctx.strokeStyle = '#ffe066';
       ctx.shadowColor = '#ffe066';
       ctx.lineWidth = 10;
       ctx.beginPath();
       ctx.moveTo(286, 148); ctx.lineTo(328, 78); ctx.lineTo(310, 144);
       ctx.stroke();
-      // Mähne.
       ctx.strokeStyle = '#39e6ff';
       ctx.shadowColor = '#39e6ff';
       ctx.lineWidth = 9;
@@ -426,7 +462,6 @@ export class ClubSystem {
       ctx.moveTo(310, 178); ctx.quadraticCurveTo(372, 200, 350, 250);
       ctx.moveTo(304, 208); ctx.quadraticCurveTo(352, 236, 332, 280);
       ctx.stroke();
-      // Auge.
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(248, 186, 8, 0, Math.PI * 2);
@@ -445,14 +480,17 @@ export class ClubSystem {
     const signMat = new THREE.MeshBasicMaterial({
       map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
     });
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 6.2), signMat);
+    const signW = Math.min(7.5, S.building.w * 0.72);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(signW, signW * 0.75), signMat);
     sign.name = 'ClubHoloSign';
-    sign.position.set(60, 9.0, 102.1);
+    sign.position.set(S.doorX, Math.min(h - 1.6, 7.6), z0 - 0.28);
     sign.rotation.y = Math.PI;
     gx.add(sign);
     this.holoSign = sign;
+    // Schildhalterung.
+    o.box(S.doorX - 0.9, S.doorX + 0.9, Math.min(h - 1.0, 9.6), Math.min(h - 0.6, 10.0), z0 - 0.5, z0, timber);
 
-    // Zwei Türsteher-Roboter.
+    // --- Zwei Türsteher-Roboter links und rechts der Tür.
     const robotMat = new THREE.MeshStandardMaterial({ color: 0x2a3350, roughness: 0.4, metalness: 0.6 });
     const robotTrim = new THREE.MeshStandardMaterial({ color: 0x111726, roughness: 0.5, metalness: 0.4 });
     const visorMat = new THREE.MeshBasicMaterial({ color: 0xff3b6b, toneMapped: false });
@@ -466,31 +504,32 @@ export class ClubSystem {
         m.castShadow = true;
         r.add(m);
       };
-      add(new THREE.BoxGeometry(0.85, 1.0, 0.5), robotMat, 0, 0.55, 0); // Beine/Sockel
-      add(new THREE.BoxGeometry(1.15, 1.15, 0.62), robotMat, 0, 1.65, 0); // Torso
-      add(new THREE.BoxGeometry(0.55, 0.5, 0.5), robotMat, 0, 2.5, 0); // Kopf
-      add(new THREE.BoxGeometry(0.5, 0.12, 0.06), visorMat, 0, 2.52, 0.27); // Visor
-      add(new THREE.BoxGeometry(0.9, 0.18, 0.08), robotTrim, 0, 1.85, 0.34); // Arme verschränkt
+      add(new THREE.BoxGeometry(0.85, 1.0, 0.5), robotMat, 0, 0.55, 0);
+      add(new THREE.BoxGeometry(1.15, 1.15, 0.62), robotMat, 0, 1.65, 0);
+      add(new THREE.BoxGeometry(0.55, 0.5, 0.5), robotMat, 0, 2.5, 0);
+      add(new THREE.BoxGeometry(0.5, 0.12, 0.06), visorMat, 0, 2.52, 0.27);
+      add(new THREE.BoxGeometry(0.9, 0.18, 0.08), robotTrim, 0, 1.85, 0.34);
       add(new THREE.BoxGeometry(0.24, 1.0, 0.24), robotTrim, -0.72, 1.5, 0.05);
       add(new THREE.BoxGeometry(0.24, 1.0, 0.24), robotTrim, 0.72, 1.5, 0.05);
       return r;
     };
-    const d1 = buildRobot(58.4, 100.9, Math.PI);
-    const d2 = buildRobot(61.6, 100.9, Math.PI);
+    const d1 = buildRobot(S.doorX - 2.2, z0 - 0.7, Math.PI);
+    const d2 = buildRobot(S.doorX + 2.2, z0 - 0.7, Math.PI);
     gx.add(d1, d2);
     this.doormen = [d1, d2];
 
-    // Warteschlange: 5 Gäste (Instancing).
+    // --- Warteschlange: 5 Gäste (Instancing).
     const qCount = 5;
-    const qt = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.22, 0.5, 3, 8), new THREE.MeshStandardMaterial({ roughness: 0.7 }), qCount);
+    const wrapMat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
+    const qt = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.22, 0.5, 3, 8), wrapMat, qCount);
     const qh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf2c9a0, roughness: 0.8 }), qCount);
     const ql = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.8, 0.28), new THREE.MeshStandardMaterial({ color: 0x1c2532, roughness: 0.8 }), qCount);
     const qColors = [0xff5ad6, 0x39e6ff, 0xffd23f, 0xb06bff, 0x7cff6b];
     const q = new THREE.Group();
     q.name = 'ClubQueue';
     for (let i = 0; i < qCount; i++) {
-      const gxPos = 66.2 + i * 2.3;
-      const gzPos = 99.4;
+      const gxPos = S.doorX + 5.2 + i * 2.2;
+      const gzPos = qz - 0.7;
       this.dummy.position.set(gxPos, 1.1, gzPos);
       this.dummy.rotation.set(0, Math.PI, 0);
       this.dummy.scale.set(1, 1, 1);
@@ -521,6 +560,9 @@ export class ClubSystem {
     const grp = new THREE.Group();
     grp.name = 'ClubInterior';
     grp.position.set(CLUB.origin.x, CLUB.origin.y, CLUB.origin.z);
+    grp.visible = false;
+    // In die Szene hängen (über die Aussen-Gruppe), damit der Innenraum auch gerendert wird.
+    this.exteriorGroup.add(grp);
     this.interiorGroup = grp;
 
     const o = new Buf();
@@ -669,6 +711,8 @@ export class ClubSystem {
     addLight(0xb06bff, 15, 4.5, -2, 32, 20);
     addLight(0x39e6ff, -16, 7.5, -10, 32, 20);
     addLight(0xffd9f0, 0, 4.5, 24, 26, 18);
+    // Grundhelligkeit, damit der Raum auch ohne Schattenwurf klar sichtbar ist.
+    grp.add(new THREE.HemisphereLight(0xc4b2ff, 0x2a1a44, 1.7));
 
     // Spiegelkugel.
     const ball = new THREE.Mesh(
@@ -1041,7 +1085,15 @@ export class ClubSystem {
   // ================================================================ Interaktion
 
   private nearEntrance(): boolean {
-    return Math.hypot(this.px - CLUB.door.x, this.pz - CLUB.door.z) < 4.6;
+    return Math.hypot(this.px - CLUB.door.x, this.pz - CLUB.door.z) < 5.2 && Math.abs(this.py) < 3;
+  }
+
+  /** Begehbare Türnische: wer hier hineinläuft, betritt den Club (wenn der Dresscode passt). */
+  private inDoorway(): boolean {
+    const S = CLUB_SITE;
+    if (Math.abs(this.py) > 2.5) return false;
+    if (Math.abs(this.px - S.doorX) > S.doorHalf + 0.15) return false;
+    return this.pz > S.z0 - 1.2 && this.pz < S.z0 + S.recess + 0.5;
   }
 
   private localX(): number { return this.px - CLUB.origin.x; }
@@ -1056,22 +1108,9 @@ export class ClubSystem {
     }
     if (this.minigame !== 'none') return true;
 
-    if (!this.inside) {
-      if (this.near.door) {
-        if (this.cb.getOutfit() === 'default') {
-          this.say('Türsteher: Dresscode! Bitte erst im Kleiderladen umziehen.');
-          return true;
-        }
-        this.enter();
-        return true;
-      }
-      return false;
-    }
+    // Eintritt und Ausgang funktionieren durch Hineinlaufen (Türnische / Ausgangsportal), nicht per E.
+    if (!this.inside) return false;
 
-    if (this.near.exit) {
-      this.exit();
-      return true;
-    }
     if (this.near.bar) {
       this.openBarPanel();
       return true;
@@ -1390,8 +1429,11 @@ export class ClubSystem {
       this.updateInterior(dt, beat, phase, thisFrame, input, quality);
     }
 
-    // Nähe-Flags + Prompt.
+    // Nähe-Flags + Prompt (inkl. Hineinlaufen in den Club und Hinauslaufen).
     this.updateNear();
+    if (this.inside && this.near.exit) {
+      this.exit();
+    }
     let prompt = '';
     if (this.modeMessageActive(nowMs)) {
       prompt = this.msg;
@@ -1400,15 +1442,14 @@ export class ClubSystem {
     } else if (this.minigame !== 'none') {
       prompt = '';
     } else if (this.inside) {
-      if (this.near.exit) prompt = 'E – Club verlassen';
-      else if (this.near.bar) prompt = 'E – Bar (Getränk kaufen)';
+      if (this.near.bar) prompt = 'E – Bar (Getränk kaufen)';
       else if (this.near.owner) prompt = 'E – Mit Nova Vale sprechen';
       else if (this.near.dance) prompt = 'E – Tanzspiel starten';
       else if (this.near.console) prompt = 'E – Drohnenrennen starten';
     } else if (this.near.door) {
       prompt = this.cb.getOutfit() === 'default'
-        ? 'E – Türsteher: Dresscode (bitte erst umziehen)'
-        : 'E – Vanilla Unicorn betreten';
+        ? 'Türsteher: Dresscode! Bitte erst im Kleiderladen umziehen.'
+        : 'Eingang – gehe hinein';
     } else if (courierActive && this.near.courier) {
       prompt = 'Kurierziel erreicht';
     } else if (protoActive && this.near.prototype) {
@@ -1435,16 +1476,25 @@ export class ClubSystem {
     if (!this.inside) {
       this.near = {
         door: this.nearEntrance(),
+        doorZone: this.inDoorway(),
         exit: false, bar: false, owner: false, dance: false, console: false,
         courier: Math.hypot(this.px - CLUB.courier.x, this.pz - CLUB.courier.z) < 5,
         prototype: Math.hypot(this.px - CLUB.prototype.x, this.pz - CLUB.prototype.z) < 4.5,
       };
+      // Hineinlaufen in die Türnische: Dresscode prüfen und betreten.
+      if (this.near.doorZone) {
+        if (this.cb.getOutfit() === 'default') {
+          this.say('Türsteher-Roboter: Dresscode! Bitte erst im Kleiderladen umziehen.');
+        } else {
+          this.enter();
+        }
+      }
       return;
     }
     const ground = Math.abs(ly) < 2;
     this.near = {
-      door: false, courier: false, prototype: false,
-      exit: ground && lz > 26 && Math.abs(lx) < 3,
+      door: false, doorZone: false, courier: false, prototype: false,
+      exit: ground && lz > 28.2 && Math.abs(lx) < 2.2,
       bar: ground && lx > 12.6 && lx < 15.8 && lz > -12 && lz < 8,
       owner: Math.abs(lx + 16.4) < 2.6 && Math.abs(lz + 4.5) < 2.6 && Math.abs(ly - 4.6) < 1.4,
       dance: ground && Math.abs(lx) < 4 && lz > -15 && lz < -1,
