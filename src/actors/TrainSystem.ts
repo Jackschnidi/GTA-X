@@ -3,7 +3,7 @@
 // geladen (grab3d, CC0 1.0), rein dekorativ (keine Physik), mit Trefferprüfung.
 
 import * as THREE from 'three/webgpu';
-import { TRAIN_LOOPS, type LoopDef } from '../world/cityLayout';
+import { TRAIN_TRACKS, type LoopDef } from '../world/cityLayout';
 
 export interface TrainHit {
   x: number;
@@ -14,6 +14,7 @@ export interface TrainHit {
 
 const STUN_MS = 5000;
 const TRAINS_PER_LOOP = 2;
+const TUNNEL_LEN = 40; // Meter am Streckenende, in denen Züge im Tunnel (unsichtbar) sind
 const TRAIN_SPEED = 18;
 const CARS_PER_TRAIN = 4;
 const CAR_SPACING = 12.0;
@@ -79,6 +80,7 @@ interface TrainHolder {
   yaw: number;
   s: number;
   stunUntil: number;
+  inTunnel: boolean;
 }
 
 export class TrainSystem {
@@ -92,8 +94,8 @@ export class TrainSystem {
 
   constructor() {
     this.group.name = 'TrainGroup';
-    for (const loop of TRAIN_LOOPS) {
-      this.paths.push(new ClosedPath(loop));
+    for (const track of TRAIN_TRACKS) {
+      this.paths.push(new ClosedPath(track));
     }
   }
 
@@ -131,7 +133,7 @@ export class TrainSystem {
 
   private initTrains(): void {
     if (!this.template) return;
-    for (let li = 0; li < TRAIN_LOOPS.length; li++) {
+    for (let li = 0; li < TRAIN_TRACKS.length; li++) {
       const path = this.paths[li]!;
       for (let k = 0; k < TRAINS_PER_LOOP; k++) {
         const cars: CarHolder[] = [];
@@ -150,6 +152,7 @@ export class TrainSystem {
           yaw: 0,
           s: (k / TRAINS_PER_LOOP) * path.total,
           stunUntil: 0,
+          inTunnel: false,
         };
         // Anfangspositionen setzen.
         for (const car of cars) {
@@ -199,12 +202,19 @@ export class TrainSystem {
         train.z = lead.z;
         train.yaw = Math.atan2(lead.tx, lead.tz);
       }
+      // Tunnel-Sichtbarkeit: Züge verschwinden am Streckenende in den Tunnel.
+      let anyVisible = false;
       for (const car of train.cars) {
-        const t = path.sample(train.s - car.offset, this.smp);
+        const sc = train.s - car.offset;
+        const smod = ((sc % path.total) + path.total) % path.total;
+        const inTunnel = smod < TUNNEL_LEN || smod > path.total - TUNNEL_LEN;
+        const t = path.sample(sc, this.smp);
         car.mesh.position.set(t.x, 0, t.z);
         car.mesh.rotation.y = Math.atan2(t.tx, t.tz);
-        car.mesh.visible = !stunned;
+        car.mesh.visible = !stunned && !inTunnel;
+        if (car.mesh.visible) anyVisible = true;
       }
+      train.inTunnel = !anyVisible;
     }
   }
 
@@ -218,6 +228,7 @@ export class TrainSystem {
     let best: { radius: number; pos: () => [number, number, number]; holder: TrainHolder } | null = null;
     for (const t of this.targets) {
       if (t.holder.stunUntil > 0) continue;
+      if (t.holder.inTunnel) continue;
       const [tx, ty, tz] = t.pos();
       const cx = tx - ox; const cy = ty - oy; const cz = tz - oz;
       const b = cx * ux + cy * uy + cz * uz;

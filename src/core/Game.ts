@@ -88,6 +88,7 @@ export class Game {
   private shops: ShopSystem | null = null;
   private weapons: WeaponSystem | null = null;
   private shopPrompt = '';
+  private trafficPrompt = '';
   private readonly focusVec = new THREE.Vector3();
   private physicsInfo: { ready: boolean; version: string; initMs: number; error: string | null } = {
     ready: false,
@@ -104,6 +105,7 @@ export class Game {
   private renderScale = 1;
   private resTimer = 0;
   private hudTimer = 0;
+  private lastRunOverTime = 0;
   private elapsed = 0;
   private ready = false;
   private started = false;
@@ -143,28 +145,7 @@ export class Game {
     this.terrain = new TestTerrain(this.settings);
     this.scene.add(this.terrain.group);
 
-    // Echtes 3D-Stadtmodell Zürich (OGD, LoD1/2) als Mesh laden.
-    try {
-      const { GLTFLoader } = (await import('three/examples/jsm/loaders/GLTFLoader.js')) as {
-        GLTFLoader: new () => { loadAsync: (url: string) => Promise<{ scene: THREE.Group }> };
-      };
-      const loader = new GLTFLoader();
-      const gltf = await loader.loadAsync('/models/zurich-city.glb');
-      const cityMesh = gltf.scene;
-      cityMesh.name = 'ZurichCityModel';
-      cityMesh.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh) {
-          m.geometry.computeVertexNormals();
-          m.material = new THREE.MeshStandardMaterial({ color: 0xc9c2b5, roughness: 0.78, metalness: 0.04 });
-          m.castShadow = false;
-          m.receiveShadow = true;
-        }
-      });
-      this.terrain.group.add(cityMesh);
-    } catch (err) {
-      console.warn('[ElDorado] Stadtmodell konnte nicht geladen werden:', err);
-    }
+    // Stadt ist jetzt prozedural und futuristisch (City.ts), kein Zürich-GLB mehr.
 
     this.sky = new Sky(this.scene, this.settings);
 
@@ -203,6 +184,15 @@ export class Game {
         this.input?.requestPointerLock();
       }
     };
+    // Klick auf die Spielfläche: Laden schliessen (und Maus wieder einfangen) oder Pointer-Lock erneut anfordern.
+    this.bundle.canvas.addEventListener('click', () => {
+      if (this.shops?.isOpen) {
+        this.shops.close();
+        if (this.started && !this.paused) this.input?.requestPointerLock();
+        return;
+      }
+      if (this.started && !this.paused && !this.input?.locked) this.input?.requestPointerLock();
+    });
 
     this.applySettings();
     this.updateSize();
@@ -343,7 +333,7 @@ export class Game {
 
     // Einsteigen in Verkehrsautos (E).
     if (active && traffic && !vehicle.occupied && input.wasPressed('interact') && !shopInteract) {
-      const near = traffic.nearestGroundCar(this.player.position.x, this.player.position.z, 4.5);
+      const near = traffic.nearestGroundCar(this.player.position.x, this.player.position.z, 5.5);
       if (near) {
         vehicle.enterAt(near.x, 0.6, near.z, near.yaw);
         traffic.stunGroundCar(near.index, 12000);
@@ -373,8 +363,22 @@ export class Game {
     }
 
     // Stadtleben: Fussgänger, Verkehr, Läden, Waffen.
-    npcs?.update(dt, timeMs);
+    npcs?.update(dt, timeMs, this.player.position.x, this.player.position.z, (dmg) => this.player.takeDamage(dmg));
     traffic?.update(dt, timeMs);
+    if (traffic && !driving) {
+      const rdmg = traffic.runOverDamage(this.player.position.x, this.player.position.z);
+      if (rdmg > 0 && timeMs - this.lastRunOverTime > 1000) {
+        this.lastRunOverTime = timeMs;
+        this.player.takeDamage(rdmg);
+      }
+      const nearCar = traffic.nearestGroundCar(this.player.position.x, this.player.position.z, 5.5);
+      this.trafficPrompt = nearCar ? 'E – Einsteigen' : '';
+    } else {
+      this.trafficPrompt = '';
+    }
+    if (this.player.health <= 0) {
+      this.player.reset(this.terrain!);
+    }
     this.trains?.update(dt, timeMs);
     if (shops) {
       this.shopPrompt = shops.update(dt, timeMs, this.player.position);
@@ -384,6 +388,13 @@ export class Game {
     }
     const firePressed = input.consumeFire();
     if (active && !driving && !shopOpen && firePressed) this.fireShot();
+    const punchPressed = input.consumePunch();
+    if (active && !driving && !shopOpen && punchPressed && this.npcs) {
+      const idx = this.npcs.meleeHit(this.player.position.x, this.player.position.z, performance.now(), 1);
+      if (idx >= 0) {
+        // Treffer-Effekt: nichts weiter nötig.
+      }
+    }
     if (weapons) {
       weapons.update(dt, timeMs, (ox, oy, oz, dx, dy, dz, maxDist) => {
         const npcHit = npcs?.hitTest(ox, oy, oz, dx, dy, dz, maxDist) ?? null;
@@ -458,7 +469,7 @@ export class Game {
         weapon: this.shops?.weaponName() ?? '–',
         ammo: this.shops?.wallet.ammo ?? 0,
       },
-      prompt: this.shopPrompt || (v?.prompt ?? ''),
+      prompt: this.shopPrompt || this.trafficPrompt || (v?.prompt ?? ''),
     });
   }
 
@@ -471,6 +482,8 @@ export class Game {
     if (!shops || !weapons) return false;
     const color = shops.weaponColor();
     if (color === 0 || !shops.consumeShot()) return false;
+    const weapon = shops.weaponId();
+    const damage = weapon === 'karabiner' ? 3 : 2;
     const yaw = this.camCtl.yaw;
     const pitch = this.camCtl.pitch;
     const cp = Math.cos(pitch);
@@ -482,6 +495,13 @@ export class Game {
     const oy = this.player.position.y + 1.3 + dy * 1.0;
     const oz = this.player.position.z + dz * 1.0 - Math.sin(yaw) * 0.3;
     weapons.fire(ox, oy, oz, dx, dy, dz, color, 95);
+    // Schaden an NPC anwenden.
+    if (this.npcs) {
+      const hit = this.npcs.shotHit(ox, oy, oz, dx, dy, dz, 60, damage, performance.now(), this.player.position.x, this.player.position.z);
+      if (hit) {
+        // Treffer-Effekt (optional): nichts weiter.
+      }
+    }
     return true;
   }
 

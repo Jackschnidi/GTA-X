@@ -8,7 +8,6 @@
 // Der Zürich HB steht im Zentrum bei (-12, -25).
 
 import { mulberry32 } from './noise';
-import { OSM_BUILDINGS } from './osmBuildings';
 
 export type Vec2 = [number, number];
 
@@ -226,6 +225,54 @@ export const ROADS: RoadDef[] = [
 
 // ---------------------------------------------------------------- Gebäude
 
+// ---------------------------------------------------------------- Ampeln / Kreuzungen
+
+/** Kreuzungspunkte aus dem Strassennetz (für Ampeln). */
+export interface TrafficLight {
+  x: number;
+  z: number;
+}
+
+function segIntersect(a: [number, number], b: [number, number], c: [number, number], d: [number, number]): { x: number; z: number } | null {
+  const d1x = b[0] - a[0], d1z = b[1] - a[1];
+  const d2x = d[0] - c[0], d2z = d[1] - c[1];
+  const cross = d1x * d2z - d1z * d2x;
+  if (Math.abs(cross) < 1e-6) return null;
+  const t = ((c[0] - a[0]) * d2z - (c[1] - a[1]) * d2x) / cross;
+  const u = ((c[0] - a[0]) * d1z - (c[1] - a[1]) * d1x) / cross;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return { x: a[0] + d1x * t, z: a[1] + d1z * t };
+}
+
+/** Ampel grün? (zeitbasiert, pro Kreuzung versetzt). */
+export function trafficLightGreen(x: number, z: number, timeMs: number): boolean {
+  const phase = (Math.abs(Math.round(x * 7 + z * 13)) % 1000) / 1000;
+  const cycle = (timeMs * 0.001 + phase * 6) % 12;
+  return cycle < 6;
+}
+
+export const TRAFFIC_LIGHTS: TrafficLight[] = (() => {
+  const out: TrafficLight[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < ROADS.length; i++) {
+    for (let j = i + 1; j < ROADS.length; j++) {
+      const r1 = ROADS[i]!;
+      const r2 = ROADS[j]!;
+      for (let a = 0; a < r1.points.length - 1; a++) {
+        for (let b = 0; b < r2.points.length - 1; b++) {
+          const p = segIntersect(r1.points[a]!, r1.points[a + 1]!, r2.points[b]!, r2.points[b + 1]!);
+          if (!p) continue;
+          const key = Math.round(p.x) + ',' + Math.round(p.z);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          out.push({ x: p.x, z: p.z });
+        }
+      }
+    }
+  }
+  return out;
+})();
+
 export interface BlockDef {
   x0: number;
   z0: number;
@@ -242,6 +289,8 @@ export interface BuildingDef {
   h: number;
   kind: 'old' | 'modern' | 'tower';
   color: number;
+  /** Unterkante des Gebäudes (Geländehöhe). Default 0. */
+  bottom?: number;
 }
 
 interface District {
@@ -274,9 +323,9 @@ const DISTRICTS: District[] = [
   { x0: -380, z0: -140, x1: -200, z1: 150, cell: 46, street: 11, kind: 'modern', hMin: 16, hMax: 32, towerChance: 0.08 },
 ];
 
-const OLD_COLORS = [0xd9c7a8, 0xe6d9c2, 0xc9b08c, 0xd8b79a, 0xb9a58c, 0xe3cfae, 0xcf9f86, 0xbfc7cc, 0xd4bf9b];
-const MODERN_COLORS = [0x8fa3b5, 0x9fb0bd, 0x7d8fa0, 0xb7c2cb, 0x6e8294, 0xa8b8b0, 0x96a7a0, 0x8899a8];
-const TOWER_COLORS = [0x5d7f9e, 0x4f6f8f, 0x7a9ab8, 0x3f5c7a, 0x6f8aa8, 0x587a92];
+const OLD_COLORS = [0x2a3a5c, 0x3b4f7a, 0x4a6fa5, 0x5b7fb5, 0x2e4a6b, 0x3f6a8f, 0x4c7aa0, 0x6b8fc0];
+const MODERN_COLORS = [0x1e6b8a, 0x2a8faa, 0x3fb5c8, 0x5fd0e0, 0x1a5a7a, 0x2f7f9f, 0x4a9fbf, 0x6fc0d5];
+const TOWER_COLORS = [0x0ea5e9, 0x38bdf8, 0x7dd3fc, 0x0284c7, 0x1d4ed8, 0x4338ca, 0x6366f1, 0x818cf8];
 
 interface RoadSample {
   x: number;
@@ -470,8 +519,8 @@ function buildCity(): CityData {
 const CITY_DATA = buildCity();
 
 export const BLOCKS: readonly BlockDef[] = CITY_DATA.blocks;
-// Gebäude aus echten OpenStreetMap-Daten (Zürich Innenstadt, 1:1 Lage/Größe).
-export const BUILDINGS: readonly BuildingDef[] = OSM_BUILDINGS;
+// Gebäude aus prozeduralem futuristischem Stadgenerator (kein Zürich-Bezug).
+export const BUILDINGS: readonly BuildingDef[] = CITY_DATA.buildings;
 
 // ---------------------------------------------------------------- Kollision
 
@@ -488,11 +537,12 @@ export interface ColliderBox {
 export function allColliders(): ColliderBox[] {
   const out: ColliderBox[] = [];
   for (const b of BUILDINGS) {
+    const bottom = b.bottom ?? 0;
     // Dachhöhe inkl. Attika/Krone, damit Dächer begehbar sind.
     let top = b.h;
     if (b.kind === 'modern' && b.w > 12 && b.d > 12) top = b.h + 0.7;
     if (b.kind === 'tower') top = b.h + 2.6;
-    out.push({ minX: b.x - b.w / 2, maxX: b.x + b.w / 2, minZ: b.z - b.d / 2, maxZ: b.z + b.d / 2, bottom: 0, top });
+    out.push({ minX: b.x - b.w / 2, maxX: b.x + b.w / 2, minZ: b.z - b.d / 2, maxZ: b.z + b.d / 2, bottom, top: bottom + top });
   }
   for (const l of LANDMARK_BOXES) {
     out.push({ minX: l.x0, maxX: l.x1, minZ: l.z0, maxZ: l.z1, bottom: l.bottom ?? 0, top: l.top });
@@ -516,6 +566,20 @@ export function allColliders(): ColliderBox[] {
   out.push({ minX: -58, maxX: 33, minZ: -150, maxZ: -52, bottom: 23.7, top: 25.1 });
   for (const s of SHOPS) {
     out.push({ minX: s.x - 2.2, maxX: s.x + 2.2, minZ: s.z - 1.8, maxZ: s.z + 1.8, bottom: 0, top: 3.2 });
+  }
+  // Flughafen (südöstlich der Stadt, ebene Fläche).
+  const AP = { x0: 260, x1: 560, z0: 180, z1: 460 };
+  // Start-/Landebahn
+  out.push({ minX: AP.x0 + 40, maxX: AP.x1 - 40, minZ: AP.z0 + 60, maxZ: AP.z1 - 60, bottom: -0.2, top: 0.4 });
+  // Terminal
+  out.push({ minX: AP.x0, maxX: AP.x0 + 60, minZ: AP.z0 + 100, maxZ: AP.z0 + 220, bottom: 0, top: 14 });
+  // Hangars
+  for (let i = 0; i < 3; i++) {
+    out.push({ minX: AP.x1 - 80, maxX: AP.x1 - 20, minZ: AP.z0 + 40 + i * 90, maxZ: AP.z0 + 120 + i * 90, bottom: 0, top: 12 });
+  }
+  // Landeplätze Helikopter
+  for (let i = 0; i < 4; i++) {
+    out.push({ minX: AP.x0 + 80 + i * 40, maxX: AP.x0 + 110 + i * 40, minZ: AP.z1 - 80, maxZ: AP.z1 - 50, bottom: -0.2, top: 0.4 });
   }
   return out;
 }
@@ -770,14 +834,17 @@ export const PLANE_LOOPS: HeliLoopDef[] = [
   { cx: 120, cz: 90, rx: 420, rz: 340, alt: 285 },
 ];
 
-/** Zug-Schleifen entlang der Gleisfelder nördlich und südlich des HB (abgerundete Ecken,
- *  damit lange Züge nicht über den Schotter hinausschneiden). */
-export const TRAIN_LOOPS: LoopDef[] = [
-  // Nord-Gleisfeld
-  roundedRect(-56, -396, 10, -154, 6, 4),
-  // Süd-Gleisfeld
-  roundedRect(-56, 26, 10, 146, 6, 4),
+/** Zug-Strecken (offene Linien): Züge fahren von einem Tunnel zum anderen,
+ *  verschwinden am Ende im Tunnel und tauchen am anderen Ende wieder auf.
+ *  (Keine Schleifen – Züge drehen nicht auf der Karte.) */
+export const TRAIN_TRACKS: LoopDef[] = [
+  // Nord-Strecke (gerade, durch den nördlichen Gleisbereich)
+  [[-600, -320], [-400, -320], [-200, -320], [0, -320], [200, -320], [400, -320], [600, -320]],
+  // Süd-Strecke
+  [[-600, -200], [-400, -200], [-200, -200], [0, -200], [200, -200], [400, -200], [600, -200]],
 ];
+// Rückwärtskompatibel:
+export const TRAIN_LOOPS = TRAIN_TRACKS;
 
 /** Fussgänger-Runden: um Altstadt-Blöcke (Bürgersteig, 3 m vor dem Block). */
 export const NPC_LOOPS: LoopDef[] = BLOCKS.filter((b) => b.kind === 'old' && b.x1 - b.x0 >= 18 && b.z1 - b.z0 >= 18).map((b) => {
@@ -792,5 +859,5 @@ export const NPC_LOOPS: LoopDef[] = BLOCKS.filter((b) => b.kind === 'old' && b.x
 
 // ---------------------------------------------------------------- Spawns
 
-export const PLAYER_SPAWN = { x: -2, z: 46, yaw: Math.PI } as const;
+export const PLAYER_SPAWN = { x: 80, z: -190, yaw: Math.PI } as const;
 export const CAR_SPAWN = { x: -6.3, y: 0, z: 34, yaw: Math.PI } as const;

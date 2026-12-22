@@ -26,8 +26,8 @@ const AIR_ACCEL = 14;
 const COYOTE_TIME = 0.12;
 const JUMP_BUFFER = 0.12;
 
-const SPAWN_X = -2;
-const SPAWN_Z = 46;
+const SPAWN_X = 80;
+const SPAWN_Z = -190;
 
 function wrapAngle(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -50,6 +50,8 @@ export class Player {
   landImpact = 0;
   /** Tempo-Faktor durch Energydrink/Essen aus den Läden. */
   speedMultiplier = 1;
+  health = 100;
+  maxHealth = 100;
 
   private coyote = 0;
   private jumpBuffer = 0;
@@ -74,14 +76,18 @@ export class Player {
   // ---------------------------------------------------------------- Modell
 
   private buildModel(): void {
-    const suit = new THREE.MeshStandardMaterial({ color: 0xe9edf2, roughness: 0.5, metalness: 0.08 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xf1c9a5, roughness: 0.6, metalness: 0.02 });
+    const shirt = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.55, metalness: 0.05 });
+    const pants = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6, metalness: 0.05 });
+    const shoe = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.7, metalness: 0.1 });
+    const hair = new THREE.MeshStandardMaterial({ color: 0x3b2f2f, roughness: 0.8, metalness: 0.0 });
     const accent = new THREE.MeshStandardMaterial({ color: 0x16b5a8, roughness: 0.42, metalness: 0.15 });
     this.accentMat = accent;
     const dark = new THREE.MeshStandardMaterial({ color: 0x1c2532, roughness: 0.55, metalness: 0.35 });
     const glow = new THREE.MeshStandardMaterial({
       color: 0x0e2a33,
       emissive: 0x35e6ff,
-      emissiveIntensity: 2.2,
+      emissiveIntensity: 1.2,
       roughness: 0.35,
     });
 
@@ -93,51 +99,27 @@ export class Player {
       return mesh;
     };
 
-    // Rumpf
-    add(this.body, new THREE.BoxGeometry(0.38, 0.2, 0.27), dark, 0, 0.88, 0);
-    this.chest = add(this.body, new THREE.CapsuleGeometry(0.25, 0.44, 6, 14), suit, 0, 1.2, 0);
-    add(this.body, new THREE.BoxGeometry(0.16, 0.055, 0.05), glow, 0, 1.37, 0.232);
+    // Rumpf / Shirt
+    this.chest = add(this.body, new THREE.CapsuleGeometry(0.22, 0.5, 6, 14), shirt, 0, 1.22, 0);
+    add(this.body, new THREE.BoxGeometry(0.34, 0.18, 0.22), shirt, 0, 0.92, 0);
 
-    // Kopf mit Visier
-    add(this.body, new THREE.CylinderGeometry(0.09, 0.1, 0.12, 10), dark, 0, 1.62, 0);
-    add(this.body, new THREE.SphereGeometry(0.185, 20, 14), suit, 0, 1.77, 0);
-    add(this.body, new THREE.BoxGeometry(0.27, 0.085, 0.1), glow, 0, 1.79, 0.135);
-    const podGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.07, 10);
-    podGeo.rotateZ(Math.PI / 2);
-    add(this.body, podGeo, accent, 0.185, 1.77, 0);
-    add(this.body, podGeo, accent, -0.185, 1.77, 0);
-
-    // Jetpack-Rucksack
-    add(this.body, new THREE.BoxGeometry(0.36, 0.46, 0.2), dark, 0, 1.22, -0.3);
-    add(this.body, new THREE.BoxGeometry(0.05, 0.28, 0.03), glow, 0.09, 1.24, -0.41);
-    add(this.body, new THREE.BoxGeometry(0.05, 0.28, 0.03), glow, -0.09, 1.24, -0.41);
-    const nozzleGeo = new THREE.CylinderGeometry(0.06, 0.085, 0.2, 10);
-    const flameGeo = new THREE.ConeGeometry(0.055, 0.24, 8);
-    flameGeo.rotateX(Math.PI);
-    for (const sx of [-0.1, 0.1]) {
-      add(this.body, nozzleGeo, dark, sx, 0.95, -0.31);
-      add(this.body, flameGeo, glow, sx, 0.74, -0.31);
-    }
-
-    // Schulterpolster
-    const padGeo = new THREE.SphereGeometry(0.115, 12, 10);
-    add(this.body, padGeo, accent, 0.33, 1.47, 0);
-    add(this.body, padGeo, accent, -0.33, 1.47, 0);
+    // Kopf
+    add(this.body, new THREE.SphereGeometry(0.17, 20, 14), skin, 0, 1.75, 0);
+    add(this.body, new THREE.SphereGeometry(0.18, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), hair, 0, 1.8, 0);
 
     // Arme
-    const armGeo = new THREE.CapsuleGeometry(0.075, 0.4, 4, 10);
-    const handGeo = new THREE.SphereGeometry(0.09, 10, 8);
+    const armGeo = new THREE.CapsuleGeometry(0.06, 0.42, 4, 10);
+    const handGeo = new THREE.SphereGeometry(0.075, 10, 8);
     this.armL = new THREE.Group();
-    this.armL.position.set(-0.34, 1.46, 0);
-    this.armL.rotation.z = -0.09;
-    add(this.armL, armGeo, suit, 0, -0.26, 0);
-    add(this.armL, handGeo, dark, 0, -0.52, 0);
+    this.armL.position.set(-0.3, 1.46, 0);
+    this.armL.rotation.z = -0.06;
+    add(this.armL, armGeo, skin, 0, -0.26, 0);
+    add(this.armL, handGeo, skin, 0, -0.52, 0);
     this.armR = new THREE.Group();
-    this.armR.position.set(0.34, 1.46, 0);
-    this.armR.rotation.z = 0.09;
-    add(this.armR, armGeo, suit, 0, -0.26, 0);
-    add(this.armR, handGeo, dark, 0, -0.52, 0);
-    // Plasmawaffe in der rechten Hand (nur sichtbar, wenn im Laden gekauft).
+    this.armR.position.set(0.3, 1.46, 0);
+    this.armR.rotation.z = 0.06;
+    add(this.armR, armGeo, skin, 0, -0.26, 0);
+    add(this.armR, handGeo, skin, 0, -0.52, 0);
     this.gun = new THREE.Group();
     this.gun.position.set(0, -0.56, 0.12);
     add(this.gun, new THREE.BoxGeometry(0.09, 0.11, 0.34), dark, 0, 0, 0.1);
@@ -147,15 +129,13 @@ export class Player {
     this.body.add(this.armL, this.armR);
 
     // Beine
-    const legGeo = new THREE.CapsuleGeometry(0.1, 0.46, 4, 10);
-    const bootGeo = new THREE.BoxGeometry(0.2, 0.17, 0.34);
-    const kneeGeo = new THREE.SphereGeometry(0.085, 10, 8);
+    const legGeo = new THREE.CapsuleGeometry(0.085, 0.48, 4, 10);
+    const shoeGeo = new THREE.BoxGeometry(0.18, 0.14, 0.3);
     for (const side of [-1, 1]) {
       const leg = new THREE.Group();
-      leg.position.set(side * 0.13, 0.86, 0);
-      add(leg, legGeo, suit, 0, -0.32, 0);
-      add(leg, kneeGeo, accent, 0, -0.33, 0.075);
-      add(leg, bootGeo, dark, 0, -0.77, 0.05);
+      leg.position.set(side * 0.11, 0.88, 0);
+      add(leg, legGeo, pants, 0, -0.32, 0);
+      add(leg, shoeGeo, shoe, 0, -0.78, 0.05);
       this.body.add(leg);
       if (side < 0) this.legL = leg;
       else this.legR = leg;
@@ -165,6 +145,7 @@ export class Player {
   // ------------------------------------------------------------ Steuerung
 
   reset(terrain: TestTerrain): void {
+    this.health = this.maxHealth;
     this.position.set(SPAWN_X, terrain.supportHeightAt(SPAWN_X, SPAWN_Z, RADIUS, 100, 0), SPAWN_Z);
     this.velocity.set(0, 0, 0);
     this.yaw = Math.PI;
@@ -195,6 +176,13 @@ export class Player {
     this.coyote = 0;
     this.jumpBuffer = 0;
     this.syncTransform();
+  }
+
+  takeDamage(amount: number): void {
+    this.health = Math.max(0, this.health - amount);
+    if (this.health <= 0) {
+      // Respawn handled by Game.
+    }
   }
 
   teleport(x: number, z: number, terrain: TestTerrain, y?: number): void {

@@ -5,9 +5,15 @@ import * as THREE from 'three/webgpu';
 import { NPC_LOOPS, type LoopDef, type Vec2 } from '../world/cityLayout';
 import { mulberry32 } from '../world/noise';
 
-const STUN_MS = 7000;
+const STUN_MS = 200;
 const BODY_Y = 0.95;
 const HIT_RADIUS = 0.65;
+const NPC_MAX_HP = 3;
+const DEAD_DESPAWN_MS = 5000;
+const FLEE_DURATION_MS = 4000;
+const FIGHT_RANGE = 1.6;
+const NPC_ATTACK_DAMAGE = 8;
+const NPC_ATTACK_COOLDOWN_MS = 900;
 
 interface PathSample {
   x: number;
@@ -64,6 +70,13 @@ interface Npc {
   s: number;
   phase: number;
   stunUntil: number;
+  hp: number;
+  state: 'walk' | 'flee' | 'fight' | 'dead';
+  stateUntil: number;
+  deathTime: number;
+  lastAttack: number;
+  fleeDirX: number;
+  fleeDirZ: number;
 }
 
 export class NpcSystem {
@@ -126,6 +139,13 @@ export class NpcSystem {
         s: 0,
         phase: this.rng() * Math.PI * 2,
         stunUntil: 0,
+        hp: NPC_MAX_HP,
+        state: 'walk',
+        stateUntil: 0,
+        deathTime: 0,
+        lastAttack: 0,
+        fleeDirX: 0,
+        fleeDirZ: 1,
       };
       this.placeNpc(npc);
       this.npcs.push(npc);
@@ -157,6 +177,11 @@ export class NpcSystem {
     npc.lane = this.rng() < 0.5 ? 0.65 : -0.65;
     npc.speed = 1.0 + this.rng() * 0.65;
     npc.s = this.rng() * this.paths[npc.loop]!.total;
+    npc.hp = NPC_MAX_HP;
+    npc.state = 'walk';
+    npc.stateUntil = 0;
+    npc.deathTime = 0;
+    npc.lastAttack = 0;
   }
 
   private hideAll(): void {
@@ -172,34 +197,81 @@ export class NpcSystem {
     this.legs.instanceMatrix.needsUpdate = true;
   }
 
-  update(dt: number, timeMs: number): void {
+  update(dt: number, timeMs: number, playerX = 0, playerZ = 0, onPlayerDamage?: (dmg: number) => void): void {
     const n = this.npcs.length;
     if (n === 0) return;
 
     for (let i = 0; i < n; i++) {
       const npc = this.npcs[i]!;
-      if (npc.stunUntil > 0) {
-        if (timeMs < npc.stunUntil) {
-          this.mBase.makeScale(0, 0, 0);
-          this.torso.setMatrixAt(i, this.mBase);
-          this.head.setMatrixAt(i, this.mBase);
-          this.legs.setMatrixAt(i * 2, this.mBase);
-          this.legs.setMatrixAt(i * 2 + 1, this.mBase);
+
+      // Toter NPC: fallen, dann despawnen und neu spawnen.
+      if (npc.state === 'dead') {
+        if (timeMs - npc.deathTime > DEAD_DESPAWN_MS) {
+          this.placeNpc(npc);
           continue;
         }
-        // Strafzeit vorbei: an anderer Stelle wieder auftauchen.
-        npc.stunUntil = 0;
-        this.placeNpc(npc);
+        // Auf dem Boden liegend (rotiert).
+        const x = this.curX[i]!;
+        const z = this.curZ[i]!;
+        this.q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+        this.vPos.set(x, 0.12, z);
+        this.mBase.compose(this.vPos, this.q, this.vOne);
+        this.mLocal.makeTranslation(0, 0, 0);
+        this.mPart.copy(this.mBase);
+        this.torso.setMatrixAt(i, this.mPart);
+        this.head.setMatrixAt(i, this.mBase);
+        this.legs.setMatrixAt(i * 2, this.mBase);
+        this.legs.setMatrixAt(i * 2 + 1, this.mBase);
+        continue;
       }
 
+      // Zustand zurücksetzen, wenn Zeit abgelaufen.
+      if (npc.state !== 'walk' && timeMs > npc.stateUntil) {
+        npc.state = 'walk';
+        npc.speed = 1.0 + this.rng() * 0.65;
+      }
+
+      if (npc.stunUntil > 0 && timeMs < npc.stunUntil) {
+        this.mBase.makeScale(0, 0, 0);
+        this.torso.setMatrixAt(i, this.mBase);
+        this.head.setMatrixAt(i, this.mBase);
+        this.legs.setMatrixAt(i * 2, this.mBase);
+        this.legs.setMatrixAt(i * 2 + 1, this.mBase);
+        continue;
+      }
+      npc.stunUntil = 0;
+
       const path = this.paths[npc.loop]!;
-      npc.s += npc.dir * npc.speed * dt;
-      const p = path.sample(npc.s, this.s);
-      // Spurversatz quer zur Fahrtrichtung.
-      const dx = p.tx * npc.dir;
-      const dz = p.tz * npc.dir;
-      const x = p.x + -dz * npc.lane;
-      const z = p.z + dx * npc.lane;
+      let x = 0, z = 0, dx = 0, dz = 1;
+      if (npc.state === 'flee') {
+        // Weglaufen vom Spieler.
+        x = this.curX[i]! + npc.fleeDirX * npc.speed * dt;
+        z = this.curZ[i]! + npc.fleeDirZ * npc.speed * dt;
+        dx = npc.fleeDirX; dz = npc.fleeDirZ;
+      } else if (npc.state === 'fight') {
+        // Auf Spieler zugehen.
+        const vx = playerX - this.curX[i]!;
+        const vz = playerZ - this.curZ[i]!;
+        const l = Math.hypot(vx, vz) || 1;
+        dx = vx / l; dz = vz / l;
+        x = this.curX[i]! + dx * npc.speed * dt;
+        z = this.curZ[i]! + dz * npc.speed * dt;
+        // Schaden zufügen, wenn nah.
+        const d = Math.hypot(x - playerX, z - playerZ);
+        if (d < FIGHT_RANGE && onPlayerDamage) {
+          if (timeMs - npc.lastAttack > NPC_ATTACK_COOLDOWN_MS) {
+            npc.lastAttack = timeMs;
+            onPlayerDamage(NPC_ATTACK_DAMAGE);
+          }
+        }
+      } else {
+        npc.s += npc.dir * npc.speed * dt;
+        const p = path.sample(npc.s, this.s);
+        dx = p.tx * npc.dir;
+        dz = p.tz * npc.dir;
+        x = p.x + -dz * npc.lane;
+        z = p.z + dx * npc.lane;
+      }
       this.curX[i] = x;
       this.curZ[i] = z;
 
@@ -239,7 +311,7 @@ export class NpcSystem {
   }
 
   /** Strahl gegen aktive NPCs; der nächste Treffer wird für 7 s ausgeschaltet. */
-  hitTest(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number): { x: number; y: number; z: number } | null {
+  hitTest(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number): { index: number; point: { x: number; y: number; z: number } } | null {
     const len = Math.hypot(dx, dy, dz);
     if (len < 1e-6) return null;
     const ux = dx / len;
@@ -267,6 +339,75 @@ export class NpcSystem {
     }
     if (best < 0) return null;
     this.npcs[best]!.stunUntil = now + STUN_MS;
-    return { x: ox + ux * bestT, y: oy + uy * bestT, z: oz + uz * bestT };
+    return { index: best, point: { x: ox + ux * bestT, y: oy + uy * bestT, z: oz + uz * bestT } };
+  }
+
+  /** Wendet Schaden auf einen NPC an. Gibt true zurück, wenn er stirbt. */
+  damageNpc(index: number, amount: number, nowMs: number, playerX: number, playerZ: number): boolean {
+    const npc = this.npcs[index];
+    if (!npc || npc.state === 'dead') return false;
+    npc.hp -= amount;
+    if (npc.hp <= 0) {
+      npc.state = 'dead';
+      npc.deathTime = nowMs;
+      npc.stunUntil = 0;
+      return true;
+    }
+    // Wehren oder abhauen (zufällig).
+    if (Math.random() < 0.5) {
+      npc.state = 'flee';
+      npc.stateUntil = nowMs + FLEE_DURATION_MS;
+      const dx = this.curX[index]! - playerX;
+      const dz = this.curZ[index]! - playerZ;
+      const l = Math.hypot(dx, dz) || 1;
+      npc.fleeDirX = dx / l;
+      npc.fleeDirZ = dz / l;
+      npc.speed = 2.6;
+    } else {
+      npc.state = 'fight';
+      npc.stateUntil = nowMs + FLEE_DURATION_MS;
+      npc.speed = 1.6;
+    }
+    npc.stunUntil = nowMs + STUN_MS;
+    return false;
+  }
+
+  /** Schusstreffer: findet NPC und wendet Schaden an. */
+  shotHit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number, damage: number, nowMs: number, playerX: number, playerZ: number): { index: number; point: { x: number; y: number; z: number } } | null {
+    const r = this.hitTest(ox, oy, oz, dx, dy, dz, maxDist);
+    if (!r) return null;
+    this.damageNpc(r.index, damage, nowMs, playerX, playerZ);
+    return r;
+  }
+
+  /** Nahkampf: trifft den nächsten NPC in Reichweite. */
+  meleeHit(px: number, pz: number, nowMs: number, damage: number): number {
+    let best = -1;
+    let bestD = 1.6;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const npc = this.npcs[i]!;
+      if (npc.state === 'dead') continue;
+      const d = Math.hypot(this.curX[i]! - px, this.curZ[i]! - pz);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    if (best < 0) return -1;
+    this.damageNpc(best, damage, nowMs, px, pz);
+    return best;
+  }
+
+  /** Gibt true zurück, wenn irgendein NPC in Kampfreichweite dem Spieler Schaden zufügt. */
+  fightDamageToPlayer(px: number, pz: number, nowMs: number): number {
+    let dmg = 0;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const npc = this.npcs[i]!;
+      if (npc.state !== 'fight') continue;
+      if (nowMs - npc.lastAttack < NPC_ATTACK_COOLDOWN_MS) continue;
+      const d = Math.hypot(this.curX[i]! - px, this.curZ[i]! - pz);
+      if (d < FIGHT_RANGE) {
+        npc.lastAttack = nowMs;
+        dmg += NPC_ATTACK_DAMAGE;
+      }
+    }
+    return dmg;
   }
 }

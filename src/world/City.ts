@@ -5,7 +5,7 @@
 
 import * as THREE from 'three/webgpu';
 import type { QualitySettings } from '../core/config';
-import { BLOCKS, ROADS, isWater, type Vec2 } from './cityLayout';
+import { BLOCKS, ROADS, BUILDINGS, TRAFFIC_LIGHTS, isWater, type Vec2 } from './cityLayout';
 
 type P3 = [number, number, number];
 type N3 = [number, number, number];
@@ -349,10 +349,12 @@ export class City {
   constructor(settings: QualitySettings) {
     this.group.name = 'City';
     this.buildPavement();
+    this.buildBuildings();
+    this.buildTrafficLights();
     this.buildRoads();
     this.buildRail();
-    // Gebäude/Wahrzeichen kommen aus dem echten Zürich-3D-Modell (zurich-city.glb),
-    // geladen in Game.ts. Hier keine Box-Gebäude mehr, um Duplikate zu vermeiden.
+    this.buildTunnels();
+    this.buildAirport();
     this.buildMarkers();
     this.buildLights();
 
@@ -393,6 +395,41 @@ export class City {
     if (this.lights) {
       const cap = settings.level === 'low' ? 110 : settings.level === 'medium' ? 180 : this.lightTotal;
       this.lights.count = Math.min(this.lightTotal, cap);
+    }
+  }
+
+  // ------------------------------------------------------------ Gebäude
+
+  private buildBuildings(): void {
+    const b = this.opaque;
+    for (const bd of BUILDINGS) {
+      const x0 = bd.x - bd.w / 2;
+      const x1 = bd.x + bd.w / 2;
+      const z0 = bd.z - bd.d / 2;
+      const z1 = bd.z + bd.d / 2;
+      const bottom = bd.bottom ?? 0;
+      const top = bottom + bd.h;
+      // Futuristisch: leicht transparent wirkende Glasfassade über opakem Kern.
+      b.box(x0, x1, bottom, bottom + Math.min(2.6, bd.h * 0.12), z0, z1, bd.color);
+      b.box(x0 + 0.6, x1 - 0.6, bottom + 2.6, top, z0 + 0.6, z1 - 0.6, bd.color);
+      // Dachkante/Neon
+      this.glow.box(x0, x1, top - 0.3, top + 0.15, z0, z1, 0x38bdf8);
+    }
+  }
+
+  // ------------------------------------------------------------ Ampeln
+
+  private buildTrafficLights(): void {
+    const b = this.opaque;
+    const g = this.glow;
+    for (const tl of TRAFFIC_LIGHTS) {
+      // Mast
+      b.cyl(tl.x, 0, tl.z, 0.12, 0.12, 4.2, 6, 0x2c3a48);
+      // Gehäuse
+      b.box(tl.x - 0.35, tl.x + 0.35, 3.6, 4.3, tl.z - 0.2, tl.z + 0.2, 0x1c2532);
+      // Lichter (rot + grün) als Glow
+      g.box(tl.x - 0.22, tl.x + 0.22, 3.75, 3.95, tl.z - 0.12, tl.z + 0.12, 0xff3030);
+      g.box(tl.x - 0.22, tl.x + 0.22, 4.0, 4.2, tl.z - 0.12, tl.z + 0.12, 0x30ff60);
     }
   }
 
@@ -608,6 +645,87 @@ export class City {
     mesh.name = 'CityRails';
     mesh.receiveShadow = true;
     this.group.add(mesh);
+  }
+
+  private buildTunnels(): void {
+    // Tunnel an den Streckenenden: Züge verschwinden darin.
+    const tracks = [
+      { z: -320 },
+      { z: -200 },
+    ];
+    const tunnelMat = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.95, metalness: 0.05 });
+    for (const tr of tracks) {
+      for (const x of [-600, 600]) {
+        const g = new THREE.BoxGeometry(14, 8, 18);
+        const m = new THREE.Mesh(g, tunnelMat);
+        m.position.set(x, 4, tr.z);
+        m.name = 'Tunnel';
+        m.receiveShadow = true;
+        this.group.add(m);
+        // Portal (heller Ring)
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(6, 0.6, 8, 24),
+          new THREE.MeshStandardMaterial({ color: 0x5a6068, roughness: 0.6, metalness: 0.4 }),
+        );
+        ring.position.set(x, 4, tr.z);
+        ring.rotation.y = Math.PI / 2;
+        this.group.add(ring);
+      }
+    }
+  }
+
+  private buildAirport(): void {
+    const AP = { x0: 260, x1: 560, z0: 180, z1: 460 };
+    const concrete = new THREE.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.9, metalness: 0.05 });
+    const terminalMat = new THREE.MeshStandardMaterial({ color: 0xc9d0d8, roughness: 0.6, metalness: 0.2 });
+    const hangarMat = new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.7, metalness: 0.3 });
+    const markMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+
+    // Start-/Landebahn
+    const runway = new THREE.Mesh(
+      new THREE.BoxGeometry(AP.x1 - AP.x0 - 80, 0.3, AP.z1 - AP.z0 - 120),
+      concrete,
+    );
+    runway.position.set((AP.x0 + AP.x1) / 2, 0.15, (AP.z0 + AP.z1) / 2);
+    runway.name = 'Runway';
+    runway.receiveShadow = true;
+    this.group.add(runway);
+
+    // Mittellinie
+    const centerLine = new THREE.Mesh(new THREE.BoxGeometry(2, 0.05, AP.z1 - AP.z0 - 140), markMat);
+    centerLine.position.set((AP.x0 + AP.x1) / 2, 0.32, (AP.z0 + AP.z1) / 2);
+    this.group.add(centerLine);
+
+    // Terminal
+    const terminal = new THREE.Mesh(new THREE.BoxGeometry(60, 14, 120), terminalMat);
+    terminal.position.set(AP.x0 + 30, 7, AP.z0 + 160);
+    terminal.name = 'Terminal';
+    terminal.castShadow = true;
+    terminal.receiveShadow = true;
+    this.group.add(terminal);
+
+    // Hangars
+    for (let i = 0; i < 3; i++) {
+      const h = new THREE.Mesh(new THREE.BoxGeometry(60, 12, 80), hangarMat);
+      h.position.set(AP.x1 - 50, 6, AP.z0 + 80 + i * 90);
+      h.name = 'Hangar';
+      h.castShadow = true;
+      h.receiveShadow = true;
+      this.group.add(h);
+    }
+
+    // Helikopter-Landeplätze
+    for (let i = 0; i < 4; i++) {
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 0.3, 24), concrete);
+      pad.position.set(AP.x0 + 95 + i * 40, 0.15, AP.z1 - 65);
+      pad.name = 'HeliPad';
+      pad.receiveShadow = true;
+      this.group.add(pad);
+      const hMark = new THREE.Mesh(new THREE.BoxGeometry(14, 0.05, 2), markMat);
+      hMark.position.set(AP.x0 + 95 + i * 40, 0.32, AP.z1 - 65);
+      hMark.rotation.y = Math.PI / 4;
+      this.group.add(hMark);
+    }
   }
 
   // ------------------------------------------------------------ Brunnen

@@ -293,6 +293,7 @@ export class ShopSystem {
     return this.nearId;
   }
 
+  weaponId(): WeaponId { return this.weapon; }
   weaponName(): string {
     if (this.weapon === 'pistol') return 'Plasma-Pistole';
     if (this.weapon === 'karabiner') return 'Schock-Karabiner';

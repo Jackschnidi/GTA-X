@@ -245,8 +245,9 @@ function buildVehicle(w: RAPIER.World, spawn: SpawnSpec): void {
       .setRestitution(0.1),
     chassis,
   );
-  // Im Automodus nur Drehung um die Hochachse (kein Überschlagen).
-  chassis.setEnabledRotations(false, true, false, true);
+  // Im Automodus: Gieren (Y) und Nicken (X) erlaubt, damit das Auto sich
+  // an Steigungen/Hängen anpasst; Rollen (Z) gesperrt.
+  chassis.setEnabledRotations(true, true, false, true);
 
   vehicle = w.createVehicleController(chassis);
   vehicle.indexUpAxis = 1;
@@ -336,7 +337,7 @@ function enterCar(): void {
   chassis.setRotation(yawQuat(yaw), true);
   chassis.setAngvel({ x: 0, y: 0, z: 0 }, true);
   chassis.setGravityScale(1, true);
-  chassis.setEnabledRotations(false, true, false, true);
+  chassis.setEnabledRotations(true, true, false, true);
   const lv = chassis.linvel();
   chassis.setLinvel({ x: lv.x, y: Math.min(lv.y, 0), z: lv.z }, true);
   steer = 0;

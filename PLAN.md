@@ -189,3 +189,47 @@ Messung: `window.__eldorado.sample(sekunden)` misst FPS (Durchschnitt, 1-%-Low),
 - **M2:** umgesetzt und geprüft (Build, Typprüfung, Produktionsbuild im Browser,\n  Messwerte in README.md). Fahrzeug und Flug im Rapier-Worker (60 Hz),\n  Ringstrasse, zwei Schanzen, Ein-/Aussteigen, Landung, Weltgrenzen. Offen:\n  60-FPS-Nachweis auf echter Hardware; WebGL2-FPS im Cloud-Browser sind nicht\n  aussagekräftig; echte Maussteuerung im Flug und Gamepad für Fahrzeuge sind\n  nur über die Test-API bzw. gar nicht geprüft; Flug ohne Kollision mit dem\n  Terrain in Bodennähe (Auto-Reset unter y = −40); andere Spieler-/Fahrzeug-\n  Kollisionen als Auto gegen Welt/Kisten/Schanzen gibt es noch nicht (folgt mit\n  der Spielfigur in Rapier ab M3).
 - **M3:** umgesetzt und geprüft (Build, Typprüfung, Produktionsbuild,\n  Browser-Tests, Messwerte in README.md). Stadt Zürich 2090 mit 225 Gebäuden,\n  10 Wahrzeichen, 8 Läden, 90 Fussgänger, 40 Bodenautos, 15 Flugautos,\n  4 Helikopter, 2 Flugzeuge, 247 Kollisionsboxen. Draw Calls 70–109, Dreiecke\n  210k–309k (unter Budget). Offen: 60-FPS-Nachweis auf echter Hardware;\n  Chunk-Streaming/LOD noch nicht implementiert (Stadt als Ganzes geladen);\n  NPC-Interaktion und Trams folgen in M4; Maussteuerung im Auto/Flug und\n  Gamepad nicht geprüft.
 - **M4–M6:** geplant.
+
+## Neue Anforderungen (M4 – Infrastruktur & Fahrzeuge)
+
+- Züge: nur auf Schienen, bis Kartenrand, verschwinden in Tunneln (kein Drehen auf der Karte).
+- Grosser Flughafen: Flugzeuge und Helikopter landen, starten, stehen.
+- Einsteigen in jedes Auto, Helikopter, Flugzeug und damit fahren/fliegen.
+- Autos landen nicht am Flughafen; fahren langsam auf Strassen; normale Autos können in die Luft starten.
+- Auto passt sich im Fahrmodus an Schräglagen an (schräg hochfahren).
+- Brücken und Strassen: gute Hitboxen.
+
+### M4a (umgesetzt): Züge linear + Tunnel, Auto-Nicken auf Steigungen
+### M4b (offen): Flughafen, Fahrzeug-Einstieg (Heli/Flugzeug), Auto-Abheben, Brücken-Hitboxen verfeinern
+
+### M4c (umgesetzt): Stadt auf Boden, echte Gebäude-Hitboxen, Spawn im Freien
+- GLB-Vertices pro Gebäude um Offset (Geländehöhe minus Gebäudebasis) angehoben → jedes Gebäude sitzt auf dem Gelände.
+- Kollisionsboxen aus DXF mit `bottom = terrain_height(center)`, `top = bottom + h` (realBuildings.ts, 4054 Gebäude).
+- `BUILDINGS = REAL_BUILDINGS` in cityLayout.ts; `BuildingDef.bottom?: number`.
+- Spawn auf offene Strasse gesetzt (80, -190); keine Startposition im Gebäude.
+- Echte OSM-Strassendaten weiterhin nicht abrufbar (Overpass blockiert); prozedurales Strassennetz bleibt.
+
+## Neue Anforderungen (M7 – Komplett-Neubau, kein Zürich)
+
+- Kein Zürich-Bezug mehr; komplette prozedurale futuristische Open-World-Stadt, bunt.
+- Hauptfigur: normaler Mensch (kein Roboter).
+- Schwebende und fahrende Autos; überall einsteigen (Autos, Flugzeuge, Helikopter).
+- Züge nur auf Gleisen; Gleise rund um die Stadt; futuristischer Zug.
+- Flughafen vorhanden.
+- Strassen nicht durch Gebäude; Autos nur auf Strassen oder in der Luft; alle Autos können fahren und fliegen; Start/Landung senkrecht oder gleitend.
+- Waffenladen (Waffen + Munition); Personen sterben nach 3 Schlägen oder 2 Pistolenschüssen / 1 Gewehrschuss; tot zu Boden, Despawn nach Sekunden; Angriff → Wehr oder Flucht.
+- Autos haben Hitboxen; können Personen überfahren; Personen laufen nur auf Zebrastreifen (mit Ampeln) oder Gehsteig.
+- Spieler nimmt Schaden bei Anfahrt/Beschuss.
+- Polizei mit GTA-Sterne-System (online recherchiert).
+- Eigene Ideen erlaubt.
+
+### Status M7 (teilweise umgesetzt)
+- [x] Zürich-GLB entfernt; prozedurale futuristische Stadt (City.ts + cityLayout.ts) mit bunten Farbpaletten.
+- [x] Hauptfigur als Mensch (Player.buildModel).
+- [x] Gebäude gerendert + Hitboxen (prozedural, allColliders).
+- [x] Spawn auf offener Strasse.
+- [x] Kampf/Schaden: NPCs haben HP, sterben nach 3 Schlaegen/2 Pistolenschuessen/1 Gewehrschuss, fallen und despawnen; Angriff -> Flucht oder Gegenwehr; Spieler nimmt Schaden (Gegenwehr, Auto-Anfahrt); Respawn bei Tod. Punch mit Q.
+- [ ] Fussgänger-KI (Zebrastreifen/Ampeln/Gehsteig) (offen).
+- [ ] Zuggleise rund um die Stadt (offen, bestehende Tracks anpassen).
+- [ ] Waffenladen-Erweiterung (offen).
+- [ ] Physik-Worker in Deploy (offen, Deployment-Problem).

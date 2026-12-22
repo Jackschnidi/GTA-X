@@ -8,6 +8,8 @@ import {
   GROUND_LOOPS,
   HELI_LOOPS,
   PLANE_LOOPS,
+  TRAFFIC_LIGHTS,
+  trafficLightGreen,
   type AirLoopDef,
   type HeliLoopDef,
   type LoopDef,
@@ -488,6 +490,22 @@ export class TrafficSystem {
     if (c) c.stunUntil = performance.now() + ms;
   }
 
+  /** Prüft, ob ein Bodenauto den Spieler anfährt; gibt Schaden zurück. */
+  runOverDamage(px: number, pz: number): number {
+    let dmg = 0;
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i]!;
+      const now = performance.now();
+      if (c.stunUntil > 0 && now < c.stunUntil) continue;
+      const d = Math.hypot(c.x - px, c.z - pz);
+      if (d < 1.2) {
+        const speed = this.groundSpeeds[c.loop] ?? 10;
+        if (speed > 3) dmg += Math.round(speed * 2);
+      }
+    }
+    return dmg;
+  }
+
   private setMatrix(mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: number, yaw: number, pitch: number, roll: number, visible: boolean): void {
     this.dummy.position.set(x, y, z);
     this.dummy.rotation.set(pitch, yaw, roll, 'YXZ');
@@ -509,12 +527,21 @@ export class TrafficSystem {
         const stunned = car.stunUntil > 0 && now < car.stunUntil;
         if (car.stunUntil > 0 && !stunned) car.stunUntil = 0;
         if (!stunned) {
-          car.s += speed * dt;
-          const p = path.sample(car.s, this.s);
-          // Spurversatz 2.7 m nach rechts der Fahrtrichtung.
-          car.x = p.x + -p.tz * car.lane;
-          car.z = p.z + p.tx * car.lane;
-          car.yaw = Math.atan2(p.tx, p.tz);
+          // Ampel-Prüfung: bei Rot anhalten.
+          let stop = false;
+          for (const tl of TRAFFIC_LIGHTS) {
+            if (Math.hypot(car.x - tl.x, car.z - tl.z) < 6 && !trafficLightGreen(tl.x, tl.z, timeMs)) {
+              stop = true; break;
+            }
+          }
+          if (!stop) {
+            car.s += speed * dt;
+            const p = path.sample(car.s, this.s);
+            // Spurversatz 2.7 m nach rechts der Fahrtrichtung.
+            car.x = p.x + -p.tz * car.lane;
+            car.z = p.z + p.tx * car.lane;
+            car.yaw = Math.atan2(p.tx, p.tz);
+          }
         }
         this.setMatrix(this.carMesh, idx, car.x, 0, car.z, car.yaw, 0, 0, !stunned);
         idx++;

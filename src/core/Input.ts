@@ -35,6 +35,7 @@ export class Input {
   private lookY = 0;
   private wheel = 0;
   private fireQueued = false;
+  private punchQueued = false;
 
   // Gamepad (Standardbelegung, wird ab Meilenstein 5 frei belegbar).
   private padPrev: boolean[] = [];
@@ -56,6 +57,10 @@ export class Input {
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  get locked(): boolean {
+    return this.pointerLocked;
   }
 
   requestPointerLock(): void {
@@ -115,6 +120,12 @@ export class Input {
     const f = this.fireQueued;
     this.fireQueued = false;
     return f;
+  }
+
+  consumePunch(): boolean {
+    const p = this.punchQueued;
+    this.punchQueued = false;
+    return p;
   }
 
   /** Achsen des linken Analogsticks (x = rechts, z = vor). */
@@ -188,6 +199,7 @@ export class Input {
     if (PREVENT_DEFAULT.has(e.code)) e.preventDefault();
     if (!this.down.has(e.code)) this.edges.add(e.code);
     this.down.add(e.code);
+    if (e.code === 'KeyQ') this.punchQueued = true;
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
