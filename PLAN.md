@@ -261,3 +261,4 @@ Messung: `window.__eldorado.sample(sekunden)` misst FPS (Durchschnitt, 1-%-Low),
 - [x] Flug: Kamera beim Flugzeug weiter weg (34 m; Heli 19 m; Flugauto 13 m). A/D lenkt das Flugzeug, die Maus schwenkt nur die Kamera; das Fahrzeug dreht sich nicht mehr mit der Kamera.
 - [x] Polizei: tiefere Trefferchance (max. 42 %, im Fahrzeug nur 30 % davon) und keine Treffer durch Gebäude (Sichtlinien-Test).
 - [x] Steuerungs-Panel nur im Menü sichtbar; Mini-Karte unten rechts (Strassenraster, Flughafen, Tankstellen, Tuning, Waffen, Mode, Kiosk, Club, Spielerpfeil).
+- [x] Mini-Karte: Gebäude als farbige Rechtecke, Park-/Platz-Flächen, Flughafen, Tankstellen/Läden/Club, Standortpfeil mit Blickrichtung, Koordinaten und Innenraum-Hinweis (Club/Werkstatt).

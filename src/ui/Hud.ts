@@ -89,8 +89,8 @@ export class Hud {
   }
 
   /** Mini-Karte unten rechts aktualisieren. */
-  updateMinimap(x: number, z: number, yaw: number, clubDoor?: { x: number; z: number }): void {
-    this.minimap.draw(x, z, yaw, clubDoor);
+  updateMinimap(x: number, z: number, yaw: number, clubDoor?: { x: number; z: number }, label?: string): void {
+    this.minimap.draw(x, z, yaw, clubDoor, label);
   }
 
   /** Zeigt das Start-Overlay mit Grafikstufen-Auswahl. */

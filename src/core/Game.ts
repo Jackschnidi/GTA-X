@@ -605,7 +605,7 @@ export class Game {
     const focus = driving ? vehicle.getCameraFocus(this.focusVec) : this.player.position;
     this.camCtl.update(dt, focus);
     sky.update(this.camera.position, focus);
-    this.hud.updateMinimap(this.player.position.x, this.player.position.z, this.camCtl.yaw, CLUB.door);
+    this.updateMinimap();
 
     renderer.render(this.scene, this.camera);
 
@@ -685,6 +685,34 @@ export class Game {
       wantedSeen: this.police?.isSeen ?? false,
       prompt,
     });
+  }
+
+  /** Mini-Karte mit korrektem Standort und Blickrichtung aktualisieren. */
+  private updateMinimap(): void {
+    let x = this.player.position.x;
+    let z = this.player.position.z;
+    let yaw = this.player.yaw; // Spieler schaut in Richtung (sin yaw, cos yaw)
+    let label: string | undefined;
+    if (this.interior === 'club') {
+      // Drinnen: Standort am Club-Eingang zeigen (der Innenraum liegt ausserhalb der Stadtkarte).
+      x = CLUB.entrance.x;
+      z = CLUB.entrance.z;
+      yaw = this.camCtl.yaw + Math.PI;
+      label = 'Im Vanilla Unicorn';
+    } else if (this.interior === 'workshop') {
+      x = this.workshop?.entrance.x ?? 70;
+      z = (this.workshop?.entrance.z ?? 30) + 2.4;
+      yaw = this.camCtl.yaw + Math.PI;
+      label = 'In der Werkstatt';
+    } else if (this.vehicle?.occupied) {
+      const vd = this.vehicle.debug();
+      if (vd) {
+        x = vd.x;
+        z = vd.z;
+        yaw = vd.yaw;
+      }
+    }
+    this.hud.updateMinimap(x, z, yaw, CLUB.door, label);
   }
 
   // ------------------------------------------------------------ Innenräume (Club, Werkstatt)
