@@ -1,0 +1,80 @@
+// Third-Person-Kamera: Orbit um die Spielfigur, geglättet, mit Geländeschutz.
+
+import * as THREE from 'three/webgpu';
+import { clamp } from '../world/noise';
+import { terrainHeight } from '../world/TestTerrain';
+
+const MIN_PITCH = -0.42;
+const MAX_PITCH = 1.15;
+const MIN_DISTANCE = 3.6;
+const MAX_DISTANCE = 13;
+
+export class ThirdPersonCamera {
+  yaw = 0;
+  pitch = 0.26;
+  distance = 7.5;
+
+  readonly focusPoint = new THREE.Vector3();
+  private readonly camPos = new THREE.Vector3();
+  private initialised = false;
+  private shake = 0;
+
+  constructor(readonly camera: THREE.PerspectiveCamera) {}
+
+  addLook(dx: number, dy: number): void {
+    const sens = 0.0023;
+    this.yaw -= dx * sens;
+    this.pitch = clamp(this.pitch + dy * sens, MIN_PITCH, MAX_PITCH);
+  }
+
+  addZoom(delta: number): void {
+    this.distance = clamp(this.distance + delta * 0.006, MIN_DISTANCE, MAX_DISTANCE);
+  }
+
+  /** Kurzer Kamera-Stoss bei harter Landung. */
+  addShake(amount: number): void {
+    this.shake = Math.min(0.5, Math.max(this.shake, amount));
+  }
+
+  snap(): void {
+    this.initialised = false;
+  }
+
+  update(dt: number, focus: THREE.Vector3): void {
+    this.focusPoint.set(focus.x, focus.y + 1.55, focus.z);
+
+    const cp = Math.cos(this.pitch);
+    const sp = Math.sin(this.pitch);
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+
+    const desiredX = this.focusPoint.x - fx * cp * this.distance;
+    const desiredZ = this.focusPoint.z - fz * cp * this.distance;
+    let desiredY = this.focusPoint.y + sp * this.distance;
+    const minY = terrainHeight(desiredX, desiredZ) + 0.7;
+    if (desiredY < minY) desiredY = minY;
+
+    if (!this.initialised) {
+      this.initialised = true;
+      this.camPos.set(desiredX, desiredY, desiredZ);
+      this.focusPoint.set(focus.x, focus.y + 1.55, focus.z);
+    } else {
+      const kp = 1 - Math.exp(-dt * 18);
+      this.camPos.x += (desiredX - this.camPos.x) * kp;
+      this.camPos.y += (desiredY - this.camPos.y) * kp;
+      this.camPos.z += (desiredZ - this.camPos.z) * kp;
+    }
+
+    const groundY = terrainHeight(this.camPos.x, this.camPos.z) + 0.6;
+    if (this.camPos.y < groundY) this.camPos.y = groundY;
+
+    this.camera.position.copy(this.camPos);
+    if (this.shake > 0.001) {
+      this.shake = Math.max(0, this.shake - dt * 2.2);
+      const s = this.shake * 0.16;
+      this.camera.position.x += Math.sin(this.shake * 91) * s;
+      this.camera.position.y += Math.cos(this.shake * 57) * s;
+    }
+    this.camera.lookAt(this.focusPoint);
+  }
+}
