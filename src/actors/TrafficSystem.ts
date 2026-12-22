@@ -212,7 +212,7 @@ function buildAirCarGlowGeometry(): THREE.BufferGeometry {
   return g.build();
 }
 
-function buildHeliBodyGeometry(): THREE.BufferGeometry {
+export function buildHeliBodyGeometry(): THREE.BufferGeometry {
   const g = new GeoBuilder();
   const BODY = 0xffffff;
   const DARK = 0x1a2028;
@@ -234,7 +234,7 @@ function buildHeliBodyGeometry(): THREE.BufferGeometry {
   return g.build();
 }
 
-function buildRotorGeometry(): THREE.BufferGeometry {
+export function buildRotorGeometry(): THREE.BufferGeometry {
   const g = new GeoBuilder();
   g.box(0, 0, 0, 0.34, 0.12, 0.34, 0xffffff);
   g.box(0, 0, 0, 11, 0.06, 0.32, 0xffffff);
@@ -242,7 +242,7 @@ function buildRotorGeometry(): THREE.BufferGeometry {
   return g.build();
 }
 
-function buildPlaneGeometry(): THREE.BufferGeometry {
+export function buildPlaneGeometry(): THREE.BufferGeometry {
   const g = new GeoBuilder();
   const BODY = 0xffffff;
   const DARK = 0x5c6b7a;
@@ -741,6 +741,33 @@ export class TrafficSystem {
       if (p.stunUntil > 0 && !stunned) p.stunUntil = 0;
       p.mesh.visible = !stunned;
     }
+  }
+
+  /**
+   * Kollision des Spielerfahrzeugs mit dem Verkehr (Boden und Luft).
+   * Gibt die Aufprallstärke zurück und blendet das getroffene Fahrzeug kurz aus.
+   */
+  collideAt(x: number, y: number, z: number, speedAbs: number): { impact: number; kind: TrafficKind } | null {
+    const now = performance.now();
+    let best: { impact: number; kind: TrafficKind } | null = null;
+    const check = (kind: TrafficKind, holder: { stunUntil: number }, cx: number, cy: number, cz: number, radius: number): void => {
+      if (holder.stunUntil > 0 && now < holder.stunUntil) return;
+      if (Math.hypot(cx - x, cy - y, cz - z) > radius) return;
+      const impact = speedAbs + 6;
+      holder.stunUntil = now + 6000;
+      if (!best || impact > best.impact) best = { impact, kind };
+    };
+    // Bodenautos: nur wenn das Spielerfahrzeug tief genug ist.
+    if (y < 4.5) {
+      for (const c of this.cars) check('car', c, c.x, 0.8, c.z, 3.1);
+    }
+    // Luftfahrzeuge: Kollision in der Luft.
+    for (const c of this.airCars) check('aircar', c, c.x, c.y, c.z, 3.4);
+    for (const h of this.helis) check('heli', h, h.x, h.y, h.z, 4.0);
+    for (const p of this.planes) check('plane', p, p.x, p.y, p.z, 7.5);
+    // Geparkte Helikopter/Flugzeuge am Flughafen.
+    for (const p of this.parked) check(p.kind, p, p.x, p.y, p.z, p.kind === 'heli' ? 4.0 : 7.5);
+    return best;
   }
 
   /** Strahl gegen Fahrzeuge; der nächste Treffer wird für 5 s ausgeschaltet. */

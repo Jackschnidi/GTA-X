@@ -62,6 +62,7 @@ export class Hud {
   private readonly wantedStars = byId<HTMLElement>('wanted-stars');
   private readonly promptEl = byId<HTMLDivElement>('prompt');
 
+  private readonly bustedEl = byId<HTMLDivElement>('busted');
   private readonly overlay = byId<HTMLDivElement>('overlay');
   private readonly overlayText = byId<HTMLParagraphElement>('overlay-text');
   private readonly overlayError = byId<HTMLDivElement>('overlay-error');
@@ -105,6 +106,15 @@ export class Hud {
 
   hideOverlay(): void {
     this.overlay.classList.add('hidden');
+  }
+
+  /** Zeigt den 3-Sekunden-„Busted!“-Bildschirm nach dem Tod. */
+  showBusted(): void {
+    this.bustedEl.hidden = false;
+  }
+
+  hideBusted(): void {
+    this.bustedEl.hidden = true;
   }
 
   showPaused(): void {

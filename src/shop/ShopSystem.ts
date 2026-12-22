@@ -20,9 +20,11 @@ const AMMO_ON_BUY = 24;
 const KIND_LABEL: Record<ShopDef['kind'], string> = {
   kiosk: 'Kiosk',
   weapons: 'Waffenladen',
-  clothes: 'Modeladen',
+  clothes: 'Kleiderladen',
   food: 'Imbiss',
+  tuning: 'Tuning-Werkstatt',
 };
+const ROBBERY_COOLDOWN_MS = 25000;
 const SPEED_FACTORS: Record<string, number> = {
   energydrink: 1.25,
   hotdog: 1.15,
@@ -108,6 +110,8 @@ interface ShopButtonRefs {
 export class ShopSystem {
   readonly group = new THREE.Group();
   onOpenChange: ((open: boolean) => void) | null = null;
+  onTuningChange: ((power: number) => void) | null = null;
+  onOutfitChange: ((id: string) => void) | null = null;
 
   private money = START_MONEY;
   private weapon: WeaponId = 'none';
@@ -117,6 +121,9 @@ export class ShopSystem {
   private accent: number | null = null;
   private speedValue = 1;
   private speedUntil = 0;
+  private tuningPower = 1;
+  private outfitId = 'default';
+  private readonly robbedUntil: Record<string, number> = {};
 
   private nearId: string | null = null;
   private currentShop: ShopDef | null = null;
@@ -344,6 +351,31 @@ export class ShopSystem {
     return this.accent;
   }
 
+  /** Geld gutschreiben (z. B. für erledigte Personen). */
+  addMoney(amount: number): void {
+    if (amount > 0) this.money += Math.round(amount);
+  }
+
+  /** Kiosk in Reichweite kann jetzt überfallen werden? (Waffe in der Hand, nicht auf Cooldown) */
+  canRobNearby(nowMs: number): boolean {
+    const id = this.nearId;
+    if (!id || this.weapon === 'none' || !this.weaponEquipped) return false;
+    const shop = SHOPS.find((s) => s.id === id);
+    if (!shop || shop.kind !== 'kiosk') return false;
+    return nowMs >= (this.robbedUntil[id] ?? 0);
+  }
+
+  /** Kiosk überfallen: bringt Geld und startet den Cooldown. */
+  robKiosk(nowMs: number): { amount: number; name: string } | null {
+    if (!this.canRobNearby(nowMs)) return null;
+    const id = this.nearId!;
+    const shop = SHOPS.find((s) => s.id === id)!;
+    const amount = 40 + Math.floor(Math.random() * 41); // 40–80 CHF
+    this.money += amount;
+    this.robbedUntil[id] = nowMs + ROBBERY_COOLDOWN_MS;
+    return { amount, name: shop.name };
+  }
+
   // ------------------------------------------------------------ Ablauf
 
   /** Prüft die Nähe zum Spieler und liefert den Prompt-Text ('' wenn keiner). */
@@ -361,7 +393,14 @@ export class ShopSystem {
     }
     this.nearId = best ? best.id : null;
     if (this.panelOpen) return '';
-    return best ? `E – ${best.name} öffnen` : '';
+    if (!best) return '';
+    const robHint =
+      best.kind === 'kiosk' && nowMs >= (this.robbedUntil[best.id] ?? 0)
+        ? this.weapon !== 'none' && this.weaponEquipped
+          ? ' · R – Kiosk überfallen'
+          : ' · Kiosk (mit Waffe überfallen?)'
+        : '';
+    return `E – ${best.name} öffnen${robHint}`;
   }
 
   private nearShop(): ShopDef | null {
@@ -408,6 +447,12 @@ export class ShopSystem {
   }
 
   private itemState(item: ShopItemDef): { disabled: boolean; poor: boolean; label: string } {
+    if (item.effect === 'tuning' && this.ownedItems[item.id]) {
+      return { disabled: true, poor: false, label: 'Eingebaut' };
+    }
+    if (item.effect === 'outfit' && this.outfitId === String(item.value)) {
+      return { disabled: true, poor: false, label: 'Angezogen' };
+    }
     if (item.effect === 'weapon') {
       const w = item.value === 'karabiner' ? 'karabiner' : 'pistol';
       if (this.weapon === w) return { disabled: true, poor: false, label: 'Besitzt du' };
@@ -527,6 +572,30 @@ export class ShopSystem {
         this.accent = Number(item.value ?? 0x22e6ff);
         this.ownedItems[item.id] = (this.ownedItems[item.id] ?? 0) + 1;
         this.setMessage(`Gekauft: ${item.name}`);
+        break;
+      }
+      case 'tuning': {
+        if (this.ownedItems[item.id]) {
+          this.setMessage('Bereits eingebaut', true);
+          return;
+        }
+        this.money -= item.price;
+        this.ownedItems[item.id] = 1;
+        this.tuningPower = Math.max(this.tuningPower, Number(item.value ?? 1.1));
+        this.onTuningChange?.(this.tuningPower);
+        this.setMessage(`Eingebaut: ${item.name} – Motorleistung +${Math.round((this.tuningPower - 1) * 100)} %`);
+        break;
+      }
+      case 'outfit': {
+        if (this.outfitId === String(item.value)) {
+          this.setMessage('Bereits angezogen', true);
+          return;
+        }
+        this.money -= item.price;
+        this.outfitId = String(item.value ?? 'default');
+        this.ownedItems[item.id] = (this.ownedItems[item.id] ?? 0) + 1;
+        this.onOutfitChange?.(this.outfitId);
+        this.setMessage(`Angezogen: ${item.name}`);
         break;
       }
       default: {

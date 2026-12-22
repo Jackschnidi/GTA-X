@@ -22,7 +22,7 @@ import { TrainSystem } from '../actors/TrainSystem';
 import { PoliceSystem } from '../actors/PoliceSystem';
 import { ShopSystem } from '../shop/ShopSystem';
 import { WeaponSystem } from '../shop/WeaponSystem';
-import { BLOCKS, BUILDINGS, SHOPS } from '../world/cityLayout';
+import { BLOCKS, BUILDINGS, SHOPS, allColliders, type ColliderBox } from '../world/cityLayout';
 import { Hud } from '../ui/Hud';
 
 export interface GameSnapshot {
@@ -49,6 +49,8 @@ export interface GameSnapshot {
   health: number;
   wanted: number;
   cops: number;
+  vehicleHealth: number;
+  busted: boolean;
   elapsed: number;
 }
 
@@ -96,6 +98,16 @@ export class Game {
   private weapons: WeaponSystem | null = null;
   private shopPrompt = '';
   private trafficPrompt = '';
+  private actionMsg = '';
+  private actionMsgUntil = 0;
+  private nowMs = 0;
+  private busted = false;
+  private bustedUntil = 0;
+  private collisionCooldownUntil = 0;
+  private prevVehicleSpeed = 0;
+  private buildingColliders: ColliderBox[] = [];
+  private explosionMesh: THREE.Mesh | null = null;
+  private explosionT = 0;
   private readonly focusVec = new THREE.Vector3();
   private physicsInfo: { ready: boolean; version: string; initMs: number; error: string | null } = {
     ready: false,
@@ -186,6 +198,26 @@ export class Game {
     this.shops = new ShopSystem();
     this.weapons = new WeaponSystem();
     this.scene.add(this.npcs.group, this.traffic.group, this.trains.group, this.police.group, this.shops.group, this.weapons.group);
+    this.buildingColliders = allColliders().filter((c) => c.top > 3);
+    this.shops.onTuningChange = (power) => this.vehicle?.setTuning(power);
+    this.shops.onOutfitChange = (id) => this.player.setOutfit(id);
+
+    // Explosions-Effekt (kurzer Leuchtball).
+    const exMesh = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0xffa030,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    exMesh.name = 'Explosion';
+    exMesh.visible = false;
+    this.scene.add(exMesh);
+    this.explosionMesh = exMesh;
     this.shops.onOpenChange = (open) => {
       if (open) {
         this.input?.exitPointerLock();
@@ -315,7 +347,8 @@ export class Game {
 
     const rawDt = this.stats.begin(timeMs);
     const dt = Math.min(Math.max(rawDt, 0.0001), 0.05);
-    const active = this.started && !this.paused;
+    this.nowMs = timeMs;
+    const active = this.started && !this.paused && !this.busted;
 
     input.pollGamepad();
     const look = input.consumeLook();
@@ -338,6 +371,16 @@ export class Game {
     if (active && shops && !vehicle.occupied && input.wasPressed('interact') && (shopOpen || shops.nearShopId)) {
       shops.toggle();
       shopInteract = true;
+    }
+
+    // Kiosk überfallen (R) – nur mit Waffe in der Hand und in Reichweite.
+    if (active && shops && !vehicle.occupied && !shopOpen && input.wasCodePressed('KeyR')) {
+      const p = this.player.position;
+      const rob = shops.robKiosk(timeMs);
+      if (rob) {
+        this.police?.addCrime(1, p.x, p.z, timeMs);
+        this.setAction(`Kiosk überfallen: +${rob.amount} CHF`, timeMs + 2600);
+      }
     }
 
     // Einsteigen in jedes Fahrzeug: Auto, Flugauto, Helikopter, Flugzeug (E).
@@ -382,6 +425,7 @@ export class Game {
       if (vd) {
         const killed = npcs.runOver(vd.x, vd.z, 2.4, timeMs);
         if (killed > 0 && this.police) this.police.addCrime(1, vd.x, vd.z, timeMs, 800);
+        if (killed > 0) this.awardKills(killed, timeMs);
       }
     }
     if (traffic && !driving) {
@@ -401,26 +445,60 @@ export class Game {
     } else {
       this.trafficPrompt = '';
     }
+    // Kollisionen des Spielerfahrzeugs mit Verkehr, Zug und Gebäuden.
+    if (driving && vehicle && traffic) {
+      const vd = vehicle.debug();
+      const hit = traffic.collideAt(vd.x, vd.y, vd.z, vd.speedAbs);
+      if (hit) this.applyVehicleImpact(hit.impact, timeMs, false);
+      if (vehicle.occupied) {
+        const vd2 = vehicle.debug();
+        const trainImpact = this.trains?.collideAt(vd2.x, vd2.y, vd2.z, vd2.speedAbs) ?? null;
+        if (trainImpact !== null) this.applyVehicleImpact(trainImpact, timeMs, false);
+      }
+      if (vehicle.occupied) {
+        const vd3 = vehicle.debug();
+        // Beim Aufprall bremst die Physik sofort ab – darum die letzte Geschwindigkeit mitnehmen.
+        const impactSpeed = Math.max(vd3.speedAbs, this.prevVehicleSpeed);
+        const buildingImpact = this.buildingImpact(vd3.x, vd3.y, vd3.z, vd3.model, impactSpeed);
+        if (buildingImpact !== null) {
+          // Flugzeug: Zusammenstoss mit einem Gebäude = immer Explosion.
+          this.applyVehicleImpact(buildingImpact, timeMs, vd3.model === 'plane');
+        }
+      }
+      this.prevVehicleSpeed = vehicle.occupied ? vehicle.debug().speedAbs : 0;
+    } else {
+      this.prevVehicleSpeed = 0;
+    }
+
     this.police?.update(dt, timeMs, this.player.position.x, this.player.position.z);
-    if (this.player.health <= 0) {
+    if (this.player.health <= 0 && !this.busted) this.triggerBusted(timeMs);
+    if (this.busted && timeMs >= this.bustedUntil) {
+      this.busted = false;
+      this.hud.hideBusted();
       this.player.reset(this.terrain!);
       this.police?.resetForRespawn();
+      this.camCtl.snap();
+      this.camCtl.update(0, this.player.position);
     }
     this.trains?.update(dt, timeMs);
     if (shops) {
-      this.shopPrompt = shops.update(dt, timeMs, this.player.position);
+      this.shopPrompt = driving ? '' : shops.update(dt, timeMs, this.player.position);
       this.player.speedMultiplier = shops.speedFactor(timeMs);
-      this.player.setAccent(shops.accentColor());
       this.player.setGunVisible(shops.weaponColor() !== 0);
     }
     const firePressed = input.consumeFire();
     if (active && !driving && !shopOpen && firePressed) this.fireShot();
     const punchPressed = input.consumePunch();
     const weaponEquipped = (this.shops?.weaponColor() ?? 0) !== 0;
-    if (active && !driving && !shopOpen && punchPressed && !weaponEquipped && this.npcs) {
-      const hit = this.npcs.meleeHit(this.player.position.x, this.player.position.z, timeMs, 1);
-      if (hit?.killed && this.police) {
-        this.police.addCrime(1, this.player.position.x, this.player.position.z, timeMs);
+    if (active && !driving && !shopOpen && punchPressed) {
+      // Schlaganimation startet immer; Schaden nur ohne Waffe in der Hand.
+      this.player.punch();
+      if (!weaponEquipped && this.npcs) {
+        const hit = this.npcs.meleeHit(this.player.position.x, this.player.position.z, timeMs, 1);
+        if (hit?.killed) {
+          this.police?.addCrime(1, this.player.position.x, this.player.position.z, timeMs);
+          this.awardKills(1, timeMs);
+        }
       }
     }
 
@@ -437,6 +515,8 @@ export class Game {
         return npcHit !== null || carHit !== null || trainHit !== null || copHit !== null;
       });
     }
+
+    this.updateExplosion(dt);
 
     const focus = driving ? vehicle.getCameraFocus(this.focusVec) : this.player.position;
     this.camCtl.update(dt, focus);
@@ -506,7 +586,7 @@ export class Game {
       health: this.player.health,
       wanted: this.police?.wantedLevel ?? 0,
       wantedSeen: this.police?.isSeen ?? false,
-      prompt: this.shopPrompt || this.trafficPrompt || (v?.prompt ?? ''),
+      prompt: (this.nowMs < this.actionMsgUntil ? this.actionMsg : '') || this.shopPrompt || this.trafficPrompt || (v?.prompt ?? ''),
     });
   }
 
@@ -544,9 +624,98 @@ export class Game {
       this.police?.shotHit(ox, oy, oz, dx, dy, dz, 60, damage, now, this.player.position.x, this.player.position.z);
     } else if (npcHit && this.npcs) {
       const killed = this.npcs.damageNpc(npcHit.index, damage, now, this.player.position.x, this.player.position.z);
-      if (killed && this.police) this.police.addCrime(1, this.player.position.x, this.player.position.z, now);
+      if (killed) {
+        this.police?.addCrime(1, this.player.position.x, this.player.position.z, now);
+        this.awardKills(1, this.nowMs);
+      }
     }
     return true;
+  }
+
+  // ------------------------------------------------------------ Belohnung, Kollisionen, Busted
+
+  private setAction(text: string, untilMs: number): void {
+    this.actionMsg = text;
+    this.actionMsgUntil = untilMs;
+  }
+
+  /** Belohnung für getötete Personen: je 2–10 CHF. */
+  private awardKills(count: number, timeMs: number): void {
+    let total = 0;
+    for (let i = 0; i < count; i++) total += 2 + Math.floor(Math.random() * 9);
+    if (total <= 0) return;
+    this.shops?.addMoney(total);
+    this.setAction(`Belohnung: +${total} CHF`, timeMs + 2200);
+  }
+
+  /** Prüft, ob das Fahrzeug in einem Gebäude steckt; gibt die Aufprallstärke zurück. */
+  private buildingImpact(x: number, y: number, z: number, model: string, speedAbs: number): number | null {
+    const r = model === 'plane' ? 7.5 : model === 'heli' ? 3.2 : 2.5;
+    const cy = model === 'plane' ? y + 2.0 : model === 'heli' ? y + 0.8 : y;
+    for (const c of this.buildingColliders) {
+      if (x < c.minX - r || x > c.maxX + r || z < c.minZ - r || z > c.maxZ + r) continue;
+      if (cy < c.bottom - 1.0 || cy > c.top + 1.0) continue;
+      if (speedAbs < 5 && model !== 'plane') continue;
+      return speedAbs + 10;
+    }
+    return null;
+  }
+
+  /** Schaden am Spielerfahrzeug durch einen Aufprall; bei grosser Wucht Explosion. */
+  private applyVehicleImpact(impact: number, timeMs: number, forceExplode: boolean): void {
+    const vehicle = this.vehicle;
+    if (!vehicle || !vehicle.occupied) return;
+    if (timeMs < this.collisionCooldownUntil) return;
+    if (!forceExplode && impact < 12) return;
+    this.collisionCooldownUntil = timeMs + 1000;
+    const dmg = forceExplode ? 100 : Math.min(100, Math.round((impact - 8) * 1.3));
+    const dead = vehicle.applyDamage(dmg);
+    const vd = vehicle.debug();
+    if (forceExplode || dead || impact >= 46) {
+      this.explodeVehicle(vd.x, vd.y + 1.2, vd.z, timeMs);
+    } else {
+      this.setAction(`Fahrzeug beschädigt (${Math.round(vehicle.health)} %)`, timeMs + 2000);
+    }
+  }
+
+  private explodeVehicle(x: number, y: number, z: number, timeMs: number): void {
+    const vehicle = this.vehicle;
+    if (!vehicle) return;
+    if (vehicle.occupied) vehicle.exitFromApi();
+    this.spawnExplosion(x, y, z);
+    vehicle.resetToSpawnCar();
+    this.setAction('Fahrzeug explodiert!', timeMs + 2600);
+    this.player.takeDamage(100);
+  }
+
+  private spawnExplosion(x: number, y: number, z: number): void {
+    const mesh = this.explosionMesh;
+    if (!mesh) return;
+    mesh.position.set(x, y, z);
+    mesh.scale.setScalar(1.5);
+    (mesh.material as THREE.MeshBasicMaterial).opacity = 0.95;
+    mesh.visible = true;
+    this.explosionT = 0.7;
+  }
+
+  private updateExplosion(dt: number): void {
+    const mesh = this.explosionMesh;
+    if (!mesh) return;
+    if (this.explosionT <= 0) return;
+    this.explosionT = Math.max(0, this.explosionT - dt);
+    const k = 1 - this.explosionT / 0.7;
+    mesh.scale.setScalar(1.5 + k * 9);
+    (mesh.material as THREE.MeshBasicMaterial).opacity = 0.95 * (1 - k);
+    if (this.explosionT === 0) mesh.visible = false;
+  }
+
+  /** 3-Sekunden-„Busted!“-Bildschirm nach dem Tod. */
+  private triggerBusted(timeMs: number): void {
+    this.busted = true;
+    this.bustedUntil = timeMs + 3000;
+    if (this.vehicle?.occupied) this.vehicle.exitFromApi();
+    this.shops?.close();
+    this.hud.showBusted();
   }
 
   cityDebug(): CityDebugInfo {
@@ -633,6 +802,8 @@ export class Game {
       health: this.player.health,
       wanted: this.police?.wantedLevel ?? 0,
       cops: this.police?.activeCount ?? 0,
+      vehicleHealth: this.vehicle?.health ?? 0,
+      busted: this.busted,
       elapsed: this.elapsed,
     };
   }

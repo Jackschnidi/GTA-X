@@ -1,7 +1,7 @@
 // Eingabe: Tastatur, Maus (Pointer Lock) und Spielpads.
 // Aktionen sind über Key-Codes belegt und lassen sich später frei umbelegen.
 
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'jump' | 'interact' | 'flight';
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'jump' | 'interact' | 'flight' | 'ascend' | 'descend';
 
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   forward: ['KeyW', 'ArrowUp'],
@@ -13,6 +13,9 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   // Ein-/Aussteigen; im Fahrzeug schaltet "flight" zwischen Auto und Flugmodus um.
   interact: ['KeyE'],
   flight: ['KeyF'],
+  // Im Flug: Q = senkrecht hoch, E = senkrecht runter (Auto im Flugmodus und Helikopter).
+  ascend: ['KeyQ'],
+  descend: ['KeyE'],
 };
 
 const PREVENT_DEFAULT = new Set([

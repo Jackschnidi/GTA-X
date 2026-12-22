@@ -30,6 +30,22 @@ const JUMP_BUFFER = 0.12;
 const SPAWN_X = PLAYER_SPAWN.x;
 const SPAWN_Z = PLAYER_SPAWN.z;
 
+export interface OutfitColors {
+  shirt: number;
+  pants: number;
+  shoes: number;
+  hair: number;
+  accent: number | null;
+}
+
+export const OUTFITS: Record<string, OutfitColors> = {
+  default: { shirt: 0x2563eb, pants: 0x1f2937, shoes: 0x111827, hair: 0x3b2f2f, accent: null },
+  street: { shirt: 0xff8a3d, pants: 0x2c2a33, shoes: 0xf2f5f7, hair: 0x1c1917, accent: 0xff8a3d },
+  neon: { shirt: 0xff3fd0, pants: 0x1c2532, shoes: 0x2fe0ff, hair: 0x3b1d4a, accent: 0xff3fd0 },
+  polar: { shirt: 0x22e6ff, pants: 0xdbe7f2, shoes: 0x1e3a8a, hair: 0x7dd3fc, accent: 0x22e6ff },
+  formal: { shirt: 0x1c2532, pants: 0x0b1220, shoes: 0x2b2b2b, hair: 0x111111, accent: 0xffd23f },
+};
+
 function wrapAngle(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
@@ -66,7 +82,13 @@ export class Player {
   private armR!: THREE.Group;
   private chest!: THREE.Mesh;
   private accentMat!: THREE.MeshStandardMaterial;
+  private shirtMat!: THREE.MeshStandardMaterial;
+  private pantsMat!: THREE.MeshStandardMaterial;
+  private shoeMat!: THREE.MeshStandardMaterial;
+  private hairMat!: THREE.MeshStandardMaterial;
   private gun!: THREE.Group;
+  private punchTimer = 0;
+  private outfitId = 'default';
 
   constructor() {
     this.group.name = 'Player';
@@ -82,6 +104,10 @@ export class Player {
     const pants = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6, metalness: 0.05 });
     const shoe = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.7, metalness: 0.1 });
     const hair = new THREE.MeshStandardMaterial({ color: 0x3b2f2f, roughness: 0.8, metalness: 0.0 });
+    this.shirtMat = shirt;
+    this.pantsMat = pants;
+    this.shoeMat = shoe;
+    this.hairMat = hair;
     const accent = new THREE.MeshStandardMaterial({ color: 0x16b5a8, roughness: 0.42, metalness: 0.15 });
     this.accentMat = accent;
     const dark = new THREE.MeshStandardMaterial({ color: 0x1c2532, roughness: 0.55, metalness: 0.35 });
@@ -172,6 +198,28 @@ export class Player {
   /** Zeigt oder verbirgt die Waffe in der rechten Hand. */
   setGunVisible(visible: boolean): void {
     this.gun.visible = visible;
+  }
+
+  /** Kleiderladen: Outfit (Farben) wechseln. */
+  setOutfit(id: string): void {
+    const o = OUTFITS[id] ?? OUTFITS.default!;
+    this.outfitId = OUTFITS[id] ? id : 'default';
+    this.shirtMat.color.setHex(o.shirt);
+    this.pantsMat.color.setHex(o.pants);
+    this.shoeMat.color.setHex(o.shoes);
+    this.hairMat.color.setHex(o.hair);
+    this.accentMat.color.setHex(o.accent ?? 0x16b5a8);
+    this.accentMat.emissive.setHex(o.accent ?? 0x000000);
+    this.accentMat.emissiveIntensity = o.accent === null ? 0 : 0.45;
+  }
+
+  getOutfit(): string {
+    return this.outfitId;
+  }
+
+  /** Startet die Schlaganimation. */
+  punch(): void {
+    this.punchTimer = 0.36;
   }
 
   /** Setzt die Spielfigur direkt an eine Position (z. B. neben das Auto). */
@@ -338,13 +386,23 @@ export class Player {
       lean = 0.05;
     }
 
-    const k = 14;
-    this.legL.rotation.x = damp(this.legL.rotation.x, legLTarget, k, dt);
-    this.legR.rotation.x = damp(this.legR.rotation.x, legRTarget, k, dt);
-    this.armL.rotation.x = damp(this.armL.rotation.x, armLTarget, k, dt);
-    this.armR.rotation.x = damp(this.armR.rotation.x, armRTarget, k, dt);
+    // Schlaganimation: rechter Arm fährt schnell nach vorn und zurück.
+    let twist = 0;
+    if (this.punchTimer > 0) {
+      this.punchTimer = Math.max(0, this.punchTimer - dt);
+      const p = 1 - this.punchTimer / 0.36; // 0..1
+      const swing = Math.sin(Math.PI * Math.min(1, p * 1.15));
+      armRTarget = -1.75 * swing;
+      twist = 0.28 * swing;
+    }
+
+    this.legL.rotation.x = damp(this.legL.rotation.x, legLTarget, 14, dt);
+    this.legR.rotation.x = damp(this.legR.rotation.x, legRTarget, 14, dt);
+    this.armL.rotation.x = damp(this.armL.rotation.x, armLTarget, 14, dt);
+    this.armR.rotation.x = damp(this.armR.rotation.x, armRTarget, this.punchTimer > 0 ? 28 : 14, dt);
     this.body.position.y = damp(this.body.position.y, bodyY, 18, dt);
     this.body.rotation.x = damp(this.body.rotation.x, lean, 10, dt);
+    this.body.rotation.y = damp(this.body.rotation.y, twist, this.punchTimer > 0 ? 26 : 12, dt);
 
     // Brustkorb hebt und senkt sich beim Atmen leicht.
     const breathe = 1 + Math.sin(this.elapsed * 1.7) * 0.012;

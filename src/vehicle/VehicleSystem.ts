@@ -14,6 +14,9 @@ import { VEHICLE_SPEC, type VehicleInput, type VehicleMode, type VehicleState } 
 import { VehicleModel, type VehicleModelKind } from './VehicleModel';
 
 const ENTER_RADIUS = 4.9;
+const TAKEOFF_MIN_KMH = 80;
+const LANDED_CLEARANCE = 1.4;
+const VEHICLE_MAX_HEALTH = 100;
 const EXIT_OFFSET = 2.15;
 const EXIT_CLEARANCE = 2.8;
 const FLIGHT_NEUTRAL_PITCH = 0.2;
@@ -36,6 +39,7 @@ export interface VehicleDebug {
   occupied: boolean;
   mode: VehicleMode;
   model: VehicleModelKind;
+  health: number;
   x: number;
   y: number;
   z: number;
@@ -80,8 +84,11 @@ export class VehicleSystem {
   readonly model = new VehicleModel();
 
   occupied = false;
+  /** Fahrzeugzustand: 100 = heil, 0 = Explosion. */
+  health = VEHICLE_MAX_HEALTH;
 
   private readonly deps: VehicleDeps;
+  private noteText = '';
   private current: VehicleState | null = null;
   private orbitYaw = 0;
   private noteTimer = 0;
@@ -138,8 +145,11 @@ export class VehicleSystem {
       this.current = st;
     }
     const cur = this.current;
-    if (this.noteTimer > 0) this.noteTimer = Math.max(0, this.noteTimer - dt);
-    const note = this.noteTimer > 0 ? 'Zu hoch zum Landen – erst sinken' : '';
+    if (this.noteTimer > 0) {
+      this.noteTimer = Math.max(0, this.noteTimer - dt);
+      if (this.noteTimer === 0) this.noteText = '';
+    }
+    const note = this.noteTimer > 0 ? this.noteText : '';
 
     if (cur) {
       let justEntered = false;
@@ -155,24 +165,41 @@ export class VehicleSystem {
 
       if (this.occupied && !justEntered) {
         const yaw = yawFromQuat(cur.qx, cur.qy, cur.qz, cur.qw);
+        const kind = this.model.getKind();
+        const isAircraft = kind === 'heli' || kind === 'plane';
 
-        // Flugmodus umschalten (F)
+        // Flugmodus umschalten (F): Autos brauchen mindestens 80 km/h zum Abheben.
+        // Helikopter und Flugzeug haben keinen Fahrmodus (immer Flug).
         if (active && input.wasPressed('flight')) {
-          if (cur.mode === 'car') {
-            camCtl.yaw = VehicleSystem.camYawBehind(yaw);
-            camCtl.pitch = FLIGHT_NEUTRAL_PITCH;
-            camCtl.distance = 12;
-            this.orbitYaw = 0;
-            this.client.setMode('flight');
+          if (isAircraft) {
+            this.noteText = kind === 'plane' ? 'Flugzeug: W gibt Gas – Nase hoch zum Abheben' : 'Helikopter: Q hoch, E runter';
+            this.noteTimer = 2.2;
+          } else if (cur.mode === 'car') {
+            const kmh = Math.abs(cur.speed) * 3.6;
+            if (kmh < TAKEOFF_MIN_KMH) {
+              this.noteText = `Mindestens ${TAKEOFF_MIN_KMH} km/h zum Abheben`;
+              this.noteTimer = 2.0;
+            } else {
+              camCtl.yaw = VehicleSystem.camYawBehind(yaw);
+              camCtl.pitch = FLIGHT_NEUTRAL_PITCH;
+              camCtl.distance = 12;
+              this.orbitYaw = 0;
+              this.client.setMode('flight');
+            }
           } else if (cur.clearance <= EXIT_CLEARANCE) {
             this.client.setMode('car');
             this.noteTimer = 0;
+            this.noteText = '';
           } else {
+            this.noteText = 'Zu hoch zum Landen – erst sinken';
             this.noteTimer = 1.8;
           }
         }
 
-        if (active && input.wasPressed('interact') && nowMs > this.justEnteredUntil) {
+        // E: aussteigen, wenn das Fahrzeug steht (Auto-Modus oder gelandet).
+        // Im Flug ist E bei Auto (Flugmodus) und Helikopter die Sink-Taste.
+        const canExit = cur.mode === 'car' || cur.clearance <= LANDED_CLEARANCE;
+        if (active && input.wasPressed('interact') && nowMs > this.justEnteredUntil && canExit) {
           this.exit();
         } else {
           // Eingaben für den Worker sammeln
@@ -181,10 +208,16 @@ export class VehicleSystem {
           let steer = clamp((input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0) + pad.x, -1, 1);
           let handbrake = input.isDown('jump');
           let boost = input.isDown('sprint') || input.isSprintHeld();
+          const flight = cur.mode === 'flight';
+          // Q = hoch, E = runter (Auto im Flugmodus und Helikopter; Flugzeug nutzt Gas).
+          let lift = flight && kind !== 'plane'
+            ? (input.isDown('ascend') ? 1 : 0) - (input.isDown('descend') ? 1 : 0)
+            : 0;
           if (!active) {
             throttle = 0;
             steer = 0;
             boost = false;
+            lift = 0;
             handbrake = cur.mode === 'car';
           }
           if (this.forced) {
@@ -192,8 +225,8 @@ export class VehicleSystem {
             if (this.forced.steer !== undefined) steer = this.forced.steer;
             if (this.forced.handbrake !== undefined) handbrake = this.forced.handbrake;
             if (this.forced.boost !== undefined) boost = this.forced.boost;
+            if (this.forced.lift !== undefined) lift = this.forced.lift;
           }
-          const flight = cur.mode === 'flight';
           // Flugrichtung = Blickrichtung der Kamera, umgerechnet in die Nase-Richtung des Fahrzeugs.
           let lookYaw = wrapAngle(camCtl.yaw + Math.PI);
           let lookPitch = flight ? clamp(-(camCtl.pitch - FLIGHT_NEUTRAL_PITCH) * FLIGHT_PITCH_GAIN, -0.95, 0.85) : 0;
@@ -201,7 +234,7 @@ export class VehicleSystem {
             if (this.forced.lookYaw !== undefined) lookYaw = this.forced.lookYaw;
             if (this.forced.lookPitch !== undefined) lookPitch = this.forced.lookPitch;
           }
-          this.client.sendInput({ throttle, steer, handbrake, boost, lookYaw, lookPitch });
+          this.client.sendInput({ throttle, steer, handbrake, boost, lookYaw, lookPitch, lift });
 
           // Kamera im Automodus hinter dem Auto führen; Maus schwenkt um das Auto.
           if (cur.mode === 'car') {
@@ -212,18 +245,29 @@ export class VehicleSystem {
 
           const kmh = Math.abs(cur.speed) * 3.6;
           const altitude = Math.max(0, cur.y - terrainHeight(cur.x, cur.z));
+          const landed = cur.clearance <= LANDED_CLEARANCE;
+          let prompt: string;
+          if (cur.mode === 'car') {
+            prompt = 'F – Abheben (ab 80 km/h) · E – Aussteigen';
+          } else if (kind === 'plane') {
+            prompt = landed
+              ? 'W – Gas geben zum Abheben · E – Aussteigen'
+              : 'W – Schub · Maus – Steuern · Landen zum Aussteigen';
+          } else if (kind === 'heli') {
+            prompt = landed
+              ? 'Q – Abheben · W – Vorwärts · E – Aussteigen'
+              : 'Q – Hoch · E – Runter · W – Vorwärts · Landen zum Aussteigen';
+          } else {
+            prompt = landed
+              ? 'F – Landen · E – Aussteigen'
+              : 'Q – Hoch · E – Runter · F – Landen';
+          }
           this.hud = {
             occupied: true,
             kmh,
             mode: cur.mode,
             altitude,
-            prompt:
-              note ||
-              (cur.mode === 'car'
-                ? 'F – Flugmodus · E – Aussteigen'
-                : cur.clearance <= EXIT_CLEARANCE
-                  ? 'F – Landen · E – Aussteigen'
-                  : 'Sinken zum Landen · E – Aussteigen'),
+            prompt: note || prompt,
           };
           return;
         }
@@ -242,6 +286,7 @@ export class VehicleSystem {
             boost: false,
             lookYaw: camCtl.yaw,
             lookPitch: 0,
+            lift: 0,
           });
         }
         return;
@@ -299,7 +344,24 @@ export class VehicleSystem {
       boost: false,
       lookYaw: camCtl.yaw,
       lookPitch: 0,
+      lift: 0,
     });
+  }
+
+  /** Tuning-Shop: Motorleistung an den Physik-Worker melden. */
+  setTuning(power: number): void {
+    this.client.setTuning(power);
+  }
+
+  /** Schaden am Fahrzeug. Gibt true zurück, wenn es explodiert (Gesundheit 0). */
+  applyDamage(amount: number): boolean {
+    if (amount <= 0) return false;
+    this.health = Math.max(0, this.health - amount);
+    return this.health <= 0;
+  }
+
+  resetHealth(): void {
+    this.health = VEHICLE_MAX_HEALTH;
   }
 
   /** Fokuspunkt für Kamera und Schattenbereich. */
@@ -328,10 +390,11 @@ export class VehicleSystem {
 
   /** Steigt in ein beliebiges Fahrzeug ein (Auto, Flugauto, Heli, Flugzeug). */
   enterAt(x: number, y: number, z: number, yaw: number, flight = false, kind: VehicleModelKind = flight ? 'aircar' : 'car'): void {
+    // Passendes Modell und Fahrverhalten: Auto, Helikopter oder Flugzeug.
+    this.model.setKind(kind);
+    this.client.setCraft(kind);
     this.client.reset(x, y, z, yaw);
     if (flight) this.client.setMode('flight');
-    // Passendes Modell laden: Auto, Helikopter oder Flugzeug.
-    this.model.setKind(kind);
     // occupied direkt setzen; die Kamera wird passend zum Modus ausgerichtet.
     this.occupied = true;
     this.justEnteredUntil = performance.now() + 300;
@@ -359,6 +422,12 @@ export class VehicleSystem {
     const yaw = yawFromQuat(st.qx, st.qy, st.qz, st.qw);
     if (mode === 'flight') {
       if (st.mode === 'flight' || !this.occupied) return false;
+      const kind = this.model.getKind();
+      if (!force && (kind === 'car' || kind === 'aircar') && Math.abs(st.speed) * 3.6 < TAKEOFF_MIN_KMH) {
+        this.noteText = `Mindestens ${TAKEOFF_MIN_KMH} km/h zum Abheben`;
+        this.noteTimer = 2.0;
+        return false;
+      }
       camCtl.yaw = VehicleSystem.camYawBehind(yaw);
       camCtl.pitch = FLIGHT_NEUTRAL_PITCH;
       camCtl.distance = 12;
@@ -385,6 +454,14 @@ export class VehicleSystem {
     this.client.reset(SPAWN.x, SPAWN.y, SPAWN.z, SPAWN.yaw);
   }
 
+  /** Nach einer Explosion: Fahrzeug verschwindet und das Startauto steht wieder am Start. */
+  resetToSpawnCar(): void {
+    this.model.setKind('car');
+    this.client.setCraft('car');
+    this.client.reset(SPAWN.x, SPAWN.y, SPAWN.z, SPAWN.yaw);
+    this.resetHealth();
+  }
+
   debug(): VehicleDebug {
     const st = this.current;
     const camCtl = this.deps.camCtl;
@@ -395,6 +472,7 @@ export class VehicleSystem {
       occupied: this.occupied,
       mode: st?.mode ?? 'car',
       model: this.model.getKind(),
+      health: this.health,
       x: st?.x ?? 0,
       y: st?.y ?? 0,
       z: st?.z ?? 0,

@@ -117,7 +117,7 @@ export const TRAFFIC_LIGHTS: TrafficLight[] = (() => {
 
 // ---------------------------------------------------------------- Blöcke & Gebäude
 
-export type BlockKind = 'habitat' | 'modern' | 'tower' | 'plaza' | 'park';
+export type BlockKind = 'habitat' | 'modern' | 'tower' | 'plaza' | 'park' | 'gas';
 
 export interface BlockDef {
   x0: number;
@@ -205,6 +205,7 @@ function buildCity(): CityData {
       let kind: BlockKind;
       if (i === 4 && j === 3) kind = 'plaza'; // Nexus-Platz mit Turm
       else if (i === 4 && j === 4) kind = 'plaza'; // Markt-Platz mit Läden
+      else if ((i === 5 && j === 3) || (i === 3 && j === 5)) kind = 'gas'; // zwei Tankstellen statt Wohnblöcken
       else if ((i === 1 && j === 6) || (i === 6 && j === 1) || (i === 2 && j === 1) || (i === 6 && j === 6)) kind = 'park';
       else {
         const d = districtAt(cx, cz);
@@ -214,7 +215,7 @@ function buildCity(): CityData {
       const block: BlockDef = { x0: bx0, z0: bz0, x1: bx1, z1: bz1, kind };
       blocks.push(block);
 
-      if (kind === 'plaza' || kind === 'park') continue;
+      if (kind === 'plaza' || kind === 'park' || kind === 'gas') continue;
 
       const d = districtAt(cx, cz);
       // Gebäude stehen mit 5.5 m Abstand zur Blockkante: Strassen und Gehsteige bleiben frei.
@@ -282,6 +283,12 @@ export const LANDMARKS = {
   airport: { x: 647, z: 552 },
 } as const;
 
+/** Tankstellen: zwei Blöcke, in denen statt Gebäuden Tankstellen stehen. */
+export const GAS_STATIONS: ReadonlyArray<{ x: number; z: number }> = BLOCKS.filter((b) => b.kind === 'gas').map((b) => ({
+  x: (b.x0 + b.x1) / 2,
+  z: (b.z0 + b.z1) / 2,
+}));
+
 export const LANDMARK_BOXES: LandmarkBox[] = [
   // Nexus-Spire auf dem Nexus-Platz (Block 10.5..109.5 / -109.5..-10.5).
   { x0: 46, z0: -74, x1: 74, z1: -46, top: 170 },
@@ -318,6 +325,18 @@ export function allColliders(): ColliderBox[] {
   for (const s of SHOPS) {
     out.push({ minX: s.x - 2.2, maxX: s.x + 2.2, minZ: s.z - 1.8, maxZ: s.z + 1.8, bottom: 0, top: 3.2 });
   }
+  for (const gs of GAS_STATIONS) {
+    // Dachstützen der Tankstelle.
+    for (const sx of [-12, 12]) {
+      for (const sz of [-8, 8]) {
+        out.push({ minX: gs.x + sx - 0.55, maxX: gs.x + sx + 0.55, minZ: gs.z + sz - 0.55, maxZ: gs.z + sz + 0.55, bottom: 0, top: 5.4 });
+      }
+    }
+    // Zapfsäulen-Inseln.
+    for (const sx of [-6, 6]) {
+      out.push({ minX: gs.x + sx - 1.1, maxX: gs.x + sx + 1.1, minZ: gs.z - 3.2, maxZ: gs.z + 3.2, bottom: 0, top: 1.9 });
+    }
+  }
   // Flughafen: Rollbahn/Helipads sind flache begehbare Platten.
   out.push({ minX: AIRPORT.x0 + 70, maxX: AIRPORT.x1 - 12, minZ: AIRPORT.z0 + 30, maxZ: AIRPORT.z1 - 12, bottom: -0.2, top: 0.35 });
   return out;
@@ -330,14 +349,14 @@ export interface ShopItemDef {
   name: string;
   price: number;
   desc: string;
-  effect: 'speed' | 'weapon' | 'ammo' | 'accent' | 'item';
+  effect: 'speed' | 'weapon' | 'ammo' | 'accent' | 'item' | 'tuning' | 'outfit';
   value?: number | string;
 }
 
 export interface ShopDef {
   id: string;
   name: string;
-  kind: 'kiosk' | 'weapons' | 'clothes' | 'food';
+  kind: 'kiosk' | 'weapons' | 'clothes' | 'food' | 'tuning';
   x: number;
   z: number;
   yaw: number;
@@ -385,8 +404,52 @@ export const SHOPS: ShopDef[] = [
     yaw: Math.PI,
     color: 0xff3fd0,
     items: [
-      { id: 'jacke', name: 'Neon-Jacke', price: 60, desc: 'Färbt die Akzentteile magenta', effect: 'accent', value: 0xff3fd0 },
-      { id: 'anzug', name: 'Polar-Jacke', price: 90, desc: 'Färbt die Akzentteile cyan', effect: 'accent', value: 0x22e6ff },
+      { id: 'outfit-street', name: 'Streetwear', price: 40, desc: 'Orange Jacke, dunkle Hose', effect: 'outfit', value: 'street' },
+      { id: 'outfit-neon', name: 'Neon-Outfit', price: 60, desc: 'Magenta Jacke, Neon-Akzente', effect: 'outfit', value: 'neon' },
+      { id: 'outfit-polar', name: 'Polar-Outfit', price: 90, desc: 'Cyan Jacke, helle Hose', effect: 'outfit', value: 'polar' },
+      { id: 'outfit-formal', name: 'Abendanzug', price: 120, desc: 'Dunkler Anzug, goldene Akzente', effect: 'outfit', value: 'formal' },
+    ],
+  },
+  {
+    id: 'tuning-markt',
+    name: 'Turbo-Schmiede',
+    kind: 'tuning',
+    x: 70,
+    z: 30,
+    yaw: 0,
+    color: 0x7cff6b,
+    items: [
+      { id: 'turbo-1', name: 'Turbo Stufe 1', price: 180, desc: 'Mehr Motorleistung für Auto und Flug', effect: 'tuning', value: 1.12 },
+      { id: 'turbo-2', name: 'Turbo Stufe 2', price: 320, desc: 'Deutlich stärkerer Motor', effect: 'tuning', value: 1.25 },
+      { id: 'turbo-3', name: 'Renn-Tuning', price: 520, desc: 'Maximale Leistung', effect: 'tuning', value: 1.4 },
+    ],
+  },
+  {
+    id: 'kiosk-tank-nord',
+    name: 'Tankstellen-Kiosk Nord',
+    kind: 'kiosk',
+    x: 156,
+    z: -60,
+    yaw: 0,
+    color: 0xffd23f,
+    items: [
+      { id: 'energydrink', name: 'Energydrink', price: 6, desc: '+25 % Tempo für 25 s', effect: 'speed', value: 25 },
+      { id: 'zeitung', name: 'Holo-Zeitung', price: 3, desc: 'Bleibt im Rucksack', effect: 'item' },
+      { id: 'brille', name: 'Sonnenbrille', price: 15, desc: 'Bleibt im Rucksack', effect: 'item' },
+    ],
+  },
+  {
+    id: 'kiosk-tank-west',
+    name: 'Tankstellen-Kiosk West',
+    kind: 'kiosk',
+    x: -84,
+    z: 180,
+    yaw: Math.PI,
+    color: 0xffd23f,
+    items: [
+      { id: 'energydrink', name: 'Energydrink', price: 6, desc: '+25 % Tempo für 25 s', effect: 'speed', value: 25 },
+      { id: 'zeitung', name: 'Holo-Zeitung', price: 3, desc: 'Bleibt im Rucksack', effect: 'item' },
+      { id: 'brille', name: 'Sonnenbrille', price: 15, desc: 'Bleibt im Rucksack', effect: 'item' },
     ],
   },
   {

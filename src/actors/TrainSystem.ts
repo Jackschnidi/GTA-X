@@ -218,6 +218,25 @@ export class TrainSystem {
     }
   }
 
+  /** Kollision eines Fahrzeugs mit einem Zug (Boden). Gibt die Aufprallstärke zurück. */
+  collideAt(x: number, y: number, z: number, speedAbs: number): number | null {
+    if (y > 9) return null;
+    const now = performance.now();
+    for (const train of this.trains) {
+      if (train.stunUntil > 0 && now < train.stunUntil) continue;
+      if (train.inTunnel) continue;
+      for (const car of train.cars) {
+        if (!car.mesh.visible) continue;
+        const d = Math.hypot(car.mesh.position.x - x, car.mesh.position.z - z);
+        if (d < 4.4) {
+          train.stunUntil = now + 2500;
+          return speedAbs + TRAIN_SPEED * 0.6;
+        }
+      }
+    }
+    return null;
+  }
+
   hitTest(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number): TrainHit | null {
     const len = Math.hypot(dx, dy, dz);
     if (len < 1e-6) return null;

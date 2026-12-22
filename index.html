@@ -30,9 +30,10 @@
     <section id="controls" class="panel" aria-label="Steuerung">
       <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Laufen · <kbd>Shift</kbd> Rennen · <kbd>Leertaste</kbd> Springen</div>
       <div><kbd>Maus</kbd> Kamera · <kbd>Rad</kbd> Zoom · <kbd>E</kbd> Laden / Ein-/Aussteigen · <kbd>F</kbd> Flugmodus</div>
-      <div><kbd>Linksklick</kbd> Schiessen (mit Waffe) · <kbd>Q</kbd> Schlagen (ohne Waffe) · <kbd>G</kbd> Waffe holstern</div>
-      <div class="ctrl-dim">Auto/Flugauto/Heli/Flugzeug: <kbd>E</kbd> Einsteigen · <kbd>F</kbd> Starten/Landen · <kbd>W</kbd><kbd>S</kbd> Gas/Bremse · <kbd>A</kbd><kbd>D</kbd> Lenken · <kbd>Space</kbd> Handbremse · <kbd>Shift</kbd> Boost</div>
-      <div class="ctrl-dim">Flug: <kbd>Maus</kbd> Flugrichtung · <kbd>W</kbd><kbd>S</kbd> Schub · <kbd>A</kbd><kbd>D</kbd> Rolle · <kbd>Shift</kbd> Boost</div>
+      <div><kbd>Linksklick</kbd> Schiessen (mit Waffe) · <kbd>Q</kbd> Schlagen (ohne Waffe) · <kbd>G</kbd> Waffe holstern · <kbd>R</kbd> Kiosk überfallen (mit Waffe)</div>
+      <div class="ctrl-dim">Auto: <kbd>E</kbd> Ein-/Aussteigen · ab 80 km/h <kbd>F</kbd> Abheben · <kbd>W</kbd><kbd>S</kbd> Gas/Bremse · <kbd>A</kbd><kbd>D</kbd> Lenken · <kbd>Space</kbd> Handbremse · <kbd>Shift</kbd> Boost</div>
+      <div class="ctrl-dim">Flug (Auto/Heli): <kbd>Q</kbd> hoch · <kbd>E</kbd> runter · <kbd>F</kbd> Landen (Auto) · Heli/Flugzeug: <kbd>E</kbd> Aussteigen am Boden</div>
+      <div class="ctrl-dim">Flugzeug: <kbd>W</kbd> Gas (Abheben mit Nase hoch) · <kbd>Maus</kbd> Flugrichtung · <kbd>A</kbd><kbd>D</kbd> Rolle · <kbd>Shift</kbd> Boost</div>
       <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Grafikstufe</div>
     </section>
 
@@ -60,6 +61,12 @@
 
     <!-- Fadenkreuz (Zielen/Schiessen) -->
     <div id="crosshair" aria-hidden="true"></div>
+
+    <!-- Busted-Bildschirm nach dem Tod (3 Sekunden) -->
+    <div id="busted" hidden>
+      <div class="busted-text">BUSTED!</div>
+      <div class="busted-sub">Du wurdest erwischt. Neustart …</div>
+    </div>
 
     <!-- Lade- und Pause-Overlay -->
     <div id="overlay">

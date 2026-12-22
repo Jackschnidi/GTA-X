@@ -13,6 +13,7 @@ import {
   type SpawnSpec,
   type ToWorkerMsg,
   type VehicleInput,
+  type VehicleKind,
   type VehicleMode,
   type VehicleState,
   type WheelState,
@@ -152,6 +153,8 @@ let flightRoll = 0;
 let lastFlightYaw = 0;
 let thrustVisual = 0;
 let takeoffAssist = 0;
+let tunePower = 1; // Tuning-Shop: Motorleistung (1.0 = Serie)
+let craftKind: VehicleKind = 'car';
 
 let seq = 0;
 let acc = 0;
@@ -325,10 +328,15 @@ function enterFlight(): void {
     vehicle.setWheelBrake(i, 0);
     vehicle.setWheelSteering(i, 0);
   }
-  // Senkrecht abheben: sanfter Schub nach oben und kurze Schwebehilfe.
-  const lv = chassis.linvel();
-  chassis.setLinvel({ x: lv.x, y: Math.max(lv.y, 0) + TAKEOFF_KICK, z: lv.z }, true);
-  takeoffAssist = TAKEOFF_ASSIST;
+  // Flugauto: sanfter Schub nach oben und kurze Schwebehilfe.
+  // Helikopter und Flugzeug heben aus eigener Kraft ab (Q bzw. Gas + Nase hoch).
+  if (craftKind === 'car' || craftKind === 'aircar') {
+    const lv = chassis.linvel();
+    chassis.setLinvel({ x: lv.x, y: Math.max(lv.y, 0) + TAKEOFF_KICK, z: lv.z }, true);
+    takeoffAssist = TAKEOFF_ASSIST;
+  } else {
+    takeoffAssist = 0;
+  }
 }
 
 function enterCar(): void {
@@ -375,7 +383,7 @@ function stepCar(dt: number): void {
   const throttle = clamp(input.throttle, -1, 1);
   const steerIn = clamp(input.steer, -1, 1);
   const boosting = input.boost && throttle > 0.01;
-  const top = boosting ? BOOST_TOP_SPEED : TOP_SPEED;
+  const top = (boosting ? BOOST_TOP_SPEED : TOP_SPEED) * (1 + (tunePower - 1) * 0.6);
 
   // Lenkung: bei hoher Geschwindigkeit weniger Einschlag.
   const steerLimit = MAX_STEER / (1 + absSpeed * STEER_SPEED_FALLOFF);
@@ -392,7 +400,7 @@ function stepCar(dt: number): void {
   let brake = 0;
   if (throttle > 0.01) {
     if (fwdSpeed < -1.0) brake = BRAKE_FORCE * throttle;
-    else engine = throttle * ENGINE_FORCE * (boosting ? BOOST_FACTOR : 1) * clamp(1 - fwdSpeed / top, 0, 1);
+    else engine = throttle * ENGINE_FORCE * tunePower * (boosting ? BOOST_FACTOR : 1) * clamp(1 - fwdSpeed / top, 0, 1);
   } else if (throttle < -0.01) {
     if (fwdSpeed > 1.0) brake = BRAKE_FORCE * -throttle;
     else engine = throttle * ENGINE_FORCE * REVERSE_FACTOR * clamp(1 + fwdSpeed / 14, 0, 1);
@@ -473,11 +481,13 @@ function stepFlight(dt: number): void {
   let speed = Math.hypot(vx, vy, vz);
   const throttle = clamp(input.throttle, -1, 1);
   const boosting = input.boost && throttle > 0.01;
-  const top = boosting ? FLIGHT_BOOST_TOP_SPEED : FLIGHT_TOP_SPEED;
+  const isPlane = craftKind === 'plane';
+  const isHeli = craftKind === 'heli';
+  const top = (boosting ? FLIGHT_BOOST_TOP_SPEED : FLIGHT_TOP_SPEED) * (isPlane ? 1.15 : 1) * (1 + (tunePower - 1) * 0.6);
 
   let thrustAccel = 0;
-  if (throttle > 0.01) thrustAccel = throttle * FLIGHT_THRUST * (boosting ? FLIGHT_BOOST : 1) * Math.max(0.12, 1 - speed / top);
-  else if (throttle < -0.01) thrustAccel = throttle * FLIGHT_THRUST * FLIGHT_REVERSE;
+  if (throttle > 0.01) thrustAccel = throttle * FLIGHT_THRUST * (isPlane ? 1.1 : 1) * tunePower * (boosting ? FLIGHT_BOOST : 1) * Math.max(0.12, 1 - speed / top);
+  else if (throttle < -0.01) thrustAccel = throttle * FLIGHT_THRUST * (isPlane ? 0.2 : isHeli ? 0.6 : FLIGHT_REVERSE);
 
   vx += fwd.x * thrustAccel * dt;
   vy += fwd.y * thrustAccel * dt;
@@ -496,17 +506,30 @@ function stepFlight(dt: number): void {
   vy -= (vy - fwd.y * along) * k;
   vz -= (vz - fwd.z * along) * k;
 
-  // Schwerkraft und Auftrieb. Beim senkrechten Start hilft ein kurzer Schub.
-  const hover = Math.abs(fwd.y) < 0.16 ? 1 : 0;
-  if (takeoffAssist > 0) {
-    takeoffAssist = Math.max(0, takeoffAssist - dt);
-    vy += 9.5 * dt;
-  }
-  vy += (GRAVITY * 0.35 + Math.max(0, fwd.y) * speed * 0.45) * dt;
-  // Schwebende Autos halten im waagrechten Flug die Höhe.
-  if (hover && takeoffAssist <= 0) {
-    vy += 4.375 * dt;
-    if (Math.abs(throttle) < 0.05) vy *= Math.exp(-dt * 1.8);
+  if (isPlane) {
+    // Flugzeug: kein Schweben. Erst mit genug Gas/Fahrt erzeugt der Flügel Auftrieb,
+    // Nase hoch (Maus) lässt es steigen. Zu langsam = Strömungsabriss (sinkt).
+    vy += GRAVITY * 0.3 * dt + Math.max(0, fwd.y) * speed * 0.55 * dt;
+    const lift = Math.max(0, speed - 16) * 0.36 + Math.max(0, speed - 30) * 0.12;
+    vy += Math.min(lift, 14) * dt;
+    if (speed < 14) vy -= 3.5 * dt;
+  } else if (isHeli) {
+    // Helikopter: schwebt. Q hebt senkrecht, E senkt senkrecht.
+    if (input.lift !== 0) vy += clamp(input.lift, -1, 1) * 11 * dt;
+    else vy *= Math.exp(-dt * 2.2);
+  } else {
+    // Flugauto: hält im Waagrechtflug die Höhe; Q/E heben und senken zusätzlich.
+    const hover = Math.abs(fwd.y) < 0.16 ? 1 : 0;
+    if (takeoffAssist > 0) {
+      takeoffAssist = Math.max(0, takeoffAssist - dt);
+      vy += 9.5 * dt;
+    }
+    vy += (GRAVITY * 0.35 + Math.max(0, fwd.y) * speed * 0.45) * dt;
+    if (hover && takeoffAssist <= 0) {
+      vy += 4.375 * dt;
+      if (Math.abs(throttle) < 0.05) vy *= Math.exp(-dt * 1.8);
+    }
+    if (input.lift !== 0) vy += clamp(input.lift, -1, 1) * 9 * dt;
   }
 
   chassis.setLinvel({ x: vx, y: vy, z: vz }, true);
@@ -611,6 +634,12 @@ self.onmessage = (ev: MessageEvent<ToWorkerMsg>): void => {
     case 'setMode':
       if (msg.mode === 'flight') enterFlight();
       else enterCar();
+      break;
+    case 'craft':
+      craftKind = msg.kind;
+      break;
+    case 'tuning':
+      tunePower = clamp(msg.power, 1, 2);
       break;
     case 'reset':
       resetVehicle(msg.x, msg.y, msg.z, msg.yaw);

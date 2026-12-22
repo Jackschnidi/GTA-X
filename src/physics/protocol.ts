@@ -1,6 +1,7 @@
 // Nachrichtenformat zwischen Hauptthread und Physik-Worker.
 
 export type VehicleMode = 'car' | 'flight';
+export type VehicleKind = 'car' | 'aircar' | 'heli' | 'plane';
 
 export interface VehicleInput {
   /** Gas/Bremse: -1 (rückwärts) bis 1 (vorwärts). Im Flug: Schub vor/zurück. */
@@ -13,6 +14,8 @@ export interface VehicleInput {
   lookYaw: number;
   /** Nickwinkel im Flug: positiv = Nase hoch (Bogenmass). */
   lookPitch: number;
+  /** Senkrecht steuern: +1 = hoch (Q), -1 = runter (E), 0 = halten. */
+  lift: number;
 }
 
 export const NEUTRAL_INPUT: VehicleInput = {
@@ -22,6 +25,7 @@ export const NEUTRAL_INPUT: VehicleInput = {
   boost: false,
   lookYaw: 0,
   lookPitch: 0,
+  lift: 0,
 };
 
 export interface SpawnSpec {
@@ -82,6 +86,8 @@ export type ToWorkerMsg =
   | { type: 'init'; spawn: SpawnSpec }
   | { type: 'input'; input: VehicleInput }
   | { type: 'setMode'; mode: VehicleMode }
+  | { type: 'craft'; kind: VehicleKind }
+  | { type: 'tuning'; power: number }
   | { type: 'reset'; x: number; y: number; z: number; yaw: number };
 
 export type FromWorkerMsg =

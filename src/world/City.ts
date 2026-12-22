@@ -8,6 +8,7 @@ import {
   AIRPORT,
   BLOCKS,
   BUILDINGS,
+  GAS_STATIONS,
   LANDMARKS,
   ROADS,
   TRAFFIC_LIGHTS,
@@ -121,6 +122,7 @@ export class City {
     this.buildTrafficLights();
     this.buildTrainRails();
     this.buildAirport();
+    this.buildGasStations();
 
     const opaqueMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.12 });
     const opaqueMesh = new THREE.Mesh(this.opaque.build(), opaqueMat);
@@ -468,6 +470,45 @@ export class City {
         // Leuchtstreifen neben dem Gleis.
         n.add(new THREE.BoxGeometry(0.1, 0.05, len + 0.2), 0x35e6ff, cx + nx * 1.9, 0.1, cz + nz * 1.9, 0, ang, 0);
       }
+    }
+  }
+
+  // ------------------------------------------------------------ Tankstellen
+
+  private buildGasStations(): void {
+    const o = this.opaque;
+    const n = this.glow;
+    for (const gs of GAS_STATIONS) {
+      const cx = gs.x;
+      const cz = gs.z;
+      // Bodenplatte.
+      o.box(cx - 18, cx + 18, 0.02, 0.14, cz - 14, cz + 14, 0x2b3055);
+      // Flaches Tankstellendach mit Neonrand.
+      o.box(cx - 15, cx + 15, 4.9, 5.5, cz - 11, cz + 11, 0xff5a7a);
+      n.box(cx - 15.2, cx + 15.2, 5.5, 5.9, cz - 11.2, cz + 11.2, 0x39e6ff);
+      n.box(cx - 13, cx + 13, 4.82, 4.95, cz - 9, cz + 9, 0xfff0a0);
+      // Stützen.
+      for (const sx of [-12, 12]) {
+        for (const sz of [-8, 8]) {
+          o.box(cx + sx - 0.4, cx + sx + 0.4, 0, 4.9, cz + sz - 0.4, cz + sz + 0.4, 0xd8dee8);
+        }
+      }
+      // Zapfsäulen-Inseln mit Säulen.
+      for (const sx of [-6, 6]) {
+        o.box(cx + sx - 1.0, cx + sx + 1.0, 0.14, 0.34, cz - 3.0, cz + 3.0, 0xdfe6ee);
+        for (const sz of [-1.8, 1.8]) {
+          o.box(cx + sx - 0.45, cx + sx + 0.45, 0.34, 1.85, cz + sz - 0.35, cz + sz + 0.35, 0x1c2532);
+          n.box(cx + sx - 0.35, cx + sx + 0.35, 1.2, 1.6, cz + sz + 0.36, cz + sz + 0.42, 0x7cff6b);
+        }
+      }
+      // Preisschild am Rand.
+      const px = cx + 21;
+      const pz = cz - 11;
+      o.cyl(px, 0, pz, 0.12, 0.16, 4.4, 6, 0x20243a);
+      o.box(px - 1.6, px + 1.6, 4.2, 6.2, pz - 0.16, pz + 0.16, 0x14182a);
+      n.box(px - 1.35, px + 1.35, 4.45, 4.75, pz + 0.17, pz + 0.23, 0xffd23f);
+      n.box(px - 1.35, px + 1.35, 4.95, 5.25, pz + 0.17, pz + 0.23, 0x39e6ff);
+      n.box(px - 1.35, px + 1.35, 5.45, 5.75, pz + 0.17, pz + 0.23, 0xff4fd8);
     }
   }
 

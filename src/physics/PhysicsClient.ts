@@ -7,6 +7,7 @@ import {
   type SpawnSpec,
   type ToWorkerMsg,
   type VehicleInput,
+  type VehicleKind,
   type VehicleMode,
   type VehicleState,
 } from './protocol';
@@ -167,6 +168,7 @@ export class PhysicsClient {
       p.steer === input.steer &&
       p.handbrake === input.handbrake &&
       p.boost === input.boost &&
+      p.lift === input.lift &&
       Math.abs(p.lookYaw - input.lookYaw) < 1e-4 &&
       Math.abs(p.lookPitch - input.lookPitch) < 1e-4
     ) {
@@ -185,6 +187,16 @@ export class PhysicsClient {
 
   setMode(mode: VehicleMode): void {
     this.post({ type: 'setMode', mode });
+  }
+
+  /** Tuning-Shop: Motorleistung setzen (1.0 = Serie). */
+  setTuning(power: number): void {
+    this.post({ type: 'tuning', power });
+  }
+
+  /** Fahrzeugtyp im Worker setzen (Auto, Flugauto, Heli, Flugzeug). */
+  setCraft(kind: VehicleKind): void {
+    this.post({ type: 'craft', kind });
   }
 
   reset(x: number, y: number, z: number, yaw: number): void {

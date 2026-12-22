@@ -1,14 +1,19 @@
 // Prozedurale Fahrzeugmodelle (Chassis-Koordinaten: +Z = vorn, +Y = oben).
-// Je nach Fahrzeugtyp wird das passende Modell gezeigt: Auto, fliegendes Auto,
-// Helikopter oder Flugzeug. Das Modell wird jeden Frame aus dem interpolierten
-// Physikzustand gesetzt.
+// Auto/Flugauto = eigenes Fahrzeugmodell. Helikopter und Flugzeug nutzen genau
+// die Modelle, die auch am Flughafen geparkt sind (gleiche Geometrie wie im Verkehr).
 
 import * as THREE from 'three/webgpu';
-import { VEHICLE_SPEC, type VehicleState } from '../physics/protocol';
+import { VEHICLE_SPEC, type VehicleState, type VehicleKind } from '../physics/protocol';
+import { buildHeliBodyGeometry, buildPlaneGeometry, buildRotorGeometry } from '../actors/TrafficSystem';
 
 const WHEEL_RADIUS = VEHICLE_SPEC.wheelRadius;
 
-export type VehicleModelKind = 'car' | 'aircar' | 'heli' | 'plane';
+export type VehicleModelKind = VehicleKind;
+
+// Höhe des Modell-Ursprungs über dem Chassis-Mittelpunkt, damit die geparkten
+// Modelle (Heli y = 1.4, Flugzeug y = 2.3) auf dem Boden gleich hoch stehen.
+const HELI_Y_OFFSET = 0.76;
+const PLANE_Y_OFFSET = 1.66;
 
 interface WheelVisual {
   steer: THREE.Group;
@@ -30,8 +35,7 @@ export class VehicleModel {
   private readonly thrusterMat: THREE.MeshStandardMaterial;
   private readonly tailMat: THREE.MeshStandardMaterial;
   private readonly flames: THREE.Mesh[] = [];
-  private readonly rotorMain = new THREE.Group();
-  private readonly rotorTail = new THREE.Group();
+  private rotorMain: THREE.Mesh | null = null;
   private wheelSpin = 0;
   private rotorAngle = 0;
   private glow = 0;
@@ -50,7 +54,6 @@ export class VehicleModel {
     const glass = new THREE.MeshStandardMaterial({ color: 0x0b1622, roughness: 0.08, metalness: 0.85 });
     const tire = new THREE.MeshStandardMaterial({ color: 0x12161c, roughness: 0.9, metalness: 0.05 });
     const rim = new THREE.MeshStandardMaterial({ color: 0xb9c4cf, roughness: 0.3, metalness: 0.8 });
-    const rotorMat = new THREE.MeshStandardMaterial({ color: 0x3a444f, roughness: 0.5, metalness: 0.4 });
     const headMat = new THREE.MeshStandardMaterial({
       color: 0x223344,
       emissive: 0xdff2ff,
@@ -90,8 +93,8 @@ export class VehicleModel {
     };
 
     this.buildCar(add, { pearl, dark, teal, glass, tire, rim, headMat });
-    this.buildHeli(add, { pearl, dark, teal, glass, headMat, rotorMat });
-    this.buildPlane(add, { pearl, dark, teal, glass, headMat });
+    this.buildHeli();
+    this.buildPlane();
 
     this.setKind('car');
   }
@@ -184,143 +187,34 @@ export class VehicleModel {
     }
   }
 
-  // ------------------------------------------------------------ Helikopter
+  // ------------------------------------------------------------ Helikopter / Flugzeug
+  // Gleiche Geometrie wie die geparkten Modelle am Flughafen (TrafficSystem).
 
-  private buildHeli(
-    add: (
-      geo: THREE.BufferGeometry,
-      mat: THREE.Material,
-      x: number,
-      y: number,
-      z: number,
-      parent: THREE.Object3D,
-      rx?: number,
-      ry?: number,
-      rz?: number,
-    ) => THREE.Mesh,
-    m: {
-      pearl: THREE.Material;
-      dark: THREE.Material;
-      teal: THREE.Material;
-      glass: THREE.Material;
-      headMat: THREE.Material;
-      rotorMat: THREE.Material;
-    },
-  ): void {
+  private buildHeli(): void {
     const g = this.heliGroup;
-    const { pearl, dark, teal, glass, headMat, rotorMat } = m;
+    g.position.y = HELI_Y_OFFSET;
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.3 });
 
-    // Kabine (Ursprung in der Mitte, +Z = Bug)
-    add(new THREE.BoxGeometry(2.15, 1.7, 3.4), pearl, 0, 0.15, 0.3, g);
-    add(new THREE.BoxGeometry(1.8, 0.85, 0.8), glass, 0, 0.35, 2.1, g);
-    add(new THREE.BoxGeometry(0.08, 0.6, 1.7), glass, 1.08, 0.4, 0.5, g);
-    add(new THREE.BoxGeometry(0.08, 0.6, 1.7), glass, -1.08, 0.4, 0.5, g);
-    add(new THREE.BoxGeometry(1.6, 0.14, 2.2), dark, 0, 1.05, 0.2, g);
-    // Neonstreifen
-    add(new THREE.BoxGeometry(0.04, 0.2, 2.9), teal, 1.09, -0.05, 0.3, g);
-    add(new THREE.BoxGeometry(0.04, 0.2, 2.9), teal, -1.09, -0.05, 0.3, g);
+    const body = new THREE.Mesh(buildHeliBodyGeometry(), mat);
+    body.castShadow = true;
+    g.add(body);
 
-    // Rotormast und Hauptrotor
-    add(new THREE.CylinderGeometry(0.14, 0.18, 0.34, 10), dark, 0, 1.26, 0.1, g);
-    this.rotorMain.name = 'HeliRotorMain';
-    this.rotorMain.position.set(0, 1.47, 0.1);
-    add(new THREE.BoxGeometry(0.34, 0.14, 0.34), dark, 0, 0, 0, this.rotorMain);
-    const blade1 = add(new THREE.BoxGeometry(11.5, 0.06, 0.34), rotorMat, 0, 0, 0, this.rotorMain);
-    const blade2 = add(new THREE.BoxGeometry(0.34, 0.06, 11.5), rotorMat, 0, 0, 0, this.rotorMain);
-    blade1.castShadow = false;
-    blade2.castShadow = false;
-    g.add(this.rotorMain);
-
-    // Heckausleger
-    add(new THREE.BoxGeometry(0.55, 0.55, 5.4), pearl, 0, 0.3, -4.1, g);
-    add(new THREE.BoxGeometry(0.14, 1.5, 1.0), teal, 0, 0.95, -6.6, g);
-    add(new THREE.BoxGeometry(1.9, 0.12, 0.7), dark, 0, 0.5, -6.2, g);
-
-    // Heckrotor
-    this.rotorTail.name = 'HeliRotorTail';
-    this.rotorTail.position.set(0.2, 1.0, -6.85);
-    const tb1 = add(new THREE.BoxGeometry(0.06, 2.0, 0.18), rotorMat, 0, 0, 0, this.rotorTail);
-    const tb2 = add(new THREE.BoxGeometry(0.06, 0.18, 2.0), rotorMat, 0, 0, 0, this.rotorTail);
-    tb1.castShadow = false;
-    tb2.castShadow = false;
-    g.add(this.rotorTail);
-
-    // Kufen
-    for (const sx of [-1, 1]) {
-      add(new THREE.BoxGeometry(0.12, 0.12, 3.8), dark, sx * 0.95, -0.58, 0.2, g);
-      add(new THREE.BoxGeometry(0.08, 0.55, 0.08), dark, sx * 0.82, -0.32, 0.9, g);
-      add(new THREE.BoxGeometry(0.08, 0.55, 0.08), dark, sx * 0.82, -0.32, -0.6, g);
-    }
-
-    // Lichter
-    add(new THREE.BoxGeometry(0.4, 0.12, 0.06), headMat, 0.55, 0.05, 2.52, g);
-    add(new THREE.BoxGeometry(0.4, 0.12, 0.06), headMat, -0.55, 0.05, 2.52, g);
-    add(new THREE.BoxGeometry(0.24, 0.1, 0.08), this.tailMat, 0, 0.85, -6.75, g);
+    const rotorMat = new THREE.MeshBasicMaterial({ color: 0x8b98a6 });
+    const rotor = new THREE.Mesh(buildRotorGeometry(), rotorMat);
+    rotor.position.set(0, 1.38, 0);
+    rotor.castShadow = false;
+    g.add(rotor);
+    this.rotorMain = rotor;
   }
 
-  // ------------------------------------------------------------ Flugzeug
-
-  private buildPlane(
-    add: (
-      geo: THREE.BufferGeometry,
-      mat: THREE.Material,
-      x: number,
-      y: number,
-      z: number,
-      parent: THREE.Object3D,
-      rx?: number,
-      ry?: number,
-      rz?: number,
-    ) => THREE.Mesh,
-    m: {
-      pearl: THREE.Material;
-      dark: THREE.Material;
-      teal: THREE.Material;
-      glass: THREE.Material;
-      headMat: THREE.Material;
-    },
-  ): void {
+  private buildPlane(): void {
     const g = this.planeGroup;
-    const { pearl, dark, teal, glass, headMat } = m;
-
-    // Rumpf (Jet, ca. 11 m lang, +Z = Bug)
-    add(new THREE.BoxGeometry(1.5, 1.4, 8.4), pearl, 0, 0.1, -0.4, g);
-    const nose = new THREE.CylinderGeometry(0.1, 0.72, 2.0, 14);
-    nose.rotateX(Math.PI / 2);
-    add(nose, pearl, 0, 0.1, 4.8, g);
-    add(new THREE.BoxGeometry(0.95, 0.34, 2.0), glass, 0, 0.86, 2.5, g);
-    add(new THREE.BoxGeometry(0.05, 0.32, 2.2), teal, 0.76, 0.35, -0.6, g);
-    add(new THREE.BoxGeometry(0.05, 0.32, 2.2), teal, -0.76, 0.35, -0.6, g);
-
-    // Tragflächen
-    add(new THREE.BoxGeometry(9.2, 0.18, 2.0), pearl, 0, -0.08, -0.3, g);
-    add(new THREE.BoxGeometry(0.34, 0.55, 1.3), teal, 4.55, 0.02, -0.5, g);
-    add(new THREE.BoxGeometry(0.34, 0.55, 1.3), teal, -4.55, 0.02, -0.5, g);
-
-    // Leitwerk
-    add(new THREE.BoxGeometry(0.2, 1.9, 1.6), teal, 0, 1.25, -4.3, g);
-    add(new THREE.BoxGeometry(1.2, 0.14, 1.2), pearl, 0.8, 0.2, -4.55, g);
-    add(new THREE.BoxGeometry(1.2, 0.14, 1.2), pearl, -0.8, 0.2, -4.55, g);
-
-    // Triebwerke
-    const engineGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.9, 14);
-    engineGeo.rotateX(Math.PI / 2);
-    const discGeo = new THREE.CircleGeometry(0.34, 16);
-    const flameGeo = new THREE.ConeGeometry(0.3, 1.6, 10);
-    flameGeo.rotateX(-Math.PI / 2);
-    flameGeo.translate(0, 0, -0.8);
-    for (const sx of [-1, 1]) {
-      add(engineGeo, dark, sx * 1.15, -0.3, -2.1, g);
-      add(discGeo, this.thrusterMat, sx * 1.15, -0.3, -3.06, g, 0, Math.PI, 0);
-      const flame = add(flameGeo, this.thrusterMat, sx * 1.15, -0.3, -3.06, g);
-      flame.castShadow = false;
-      this.flames.push(flame);
-    }
-
-    // Lichter
-    add(new THREE.BoxGeometry(0.32, 0.12, 0.06), headMat, 0.42, 0.1, 4.95, g);
-    add(new THREE.BoxGeometry(0.32, 0.12, 0.06), headMat, -0.42, 0.1, 4.95, g);
-    add(new THREE.BoxGeometry(0.24, 0.12, 0.08), this.tailMat, 0, 2.18, -4.35, g);
+    g.position.y = PLANE_Y_OFFSET;
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.4, metalness: 0.3 });
+    // Exakt das Flugzeugmodell, das am Flughafen geparkt ist.
+    const plane = new THREE.Mesh(buildPlaneGeometry(), mat);
+    plane.castShadow = true;
+    g.add(plane);
   }
 
   // ------------------------------------------------------------ Typwahl
@@ -357,14 +251,13 @@ export class VehicleModel {
       }
     }
 
-    // Helikopter: Haupt- und Heckrotor drehen immer.
-    if (this.kind === 'heli') {
-      this.rotorAngle += dt * (8 + 22 + state.thrust * 8);
+    // Helikopter: Hauptrotor dreht immer.
+    if (this.rotorMain) {
+      this.rotorAngle += dt * (12 + state.thrust * 26);
       this.rotorMain.rotation.y = this.rotorAngle;
-      this.rotorTail.rotation.x = this.rotorAngle * 1.7;
     }
 
-    // Düsen: im Flug sichtbar, Leuchten pulsieren mit dem Schub.
+    // Auto-Düsen: im Flug sichtbar, Leuchten pulsieren mit dem Schub.
     const targetGlow = state.mode === 'flight' ? 0.55 + state.thrust * 2.2 : 0.18;
     this.glow += (targetGlow - this.glow) * (1 - Math.exp(-dt * 6));
     this.thrusterMat.emissiveIntensity = this.glow;
