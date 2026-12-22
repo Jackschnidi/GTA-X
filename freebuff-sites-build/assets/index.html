@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="ElDorado – futuristisches Open-World-Spiel im Browser" />
+    <title>ElDorado</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101828'/%3E%3Cpath d='M7 23 16 8l9 15z' fill='%232fe0d0'/%3E%3C/svg%3E" />
+    <script type="module" crossorigin src="./assets/index-Dy9KxYu9.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-REXo1tch.css">
+  </head>
+  <body>
+    <canvas id="game-canvas" aria-label="ElDorado Spielansicht"></canvas>
+
+    <!-- Statistik oben links -->
+    <section id="stats" class="panel" aria-label="Leistungsanzeige">
+      <div class="stats-row stats-main"><span id="st-fps">--</span><small>FPS</small><span id="st-ms" class="dim">-- ms</span></div>
+      <div class="stats-row"><span class="dim">Draw Calls</span><b id="st-calls">--</b></div>
+      <div class="stats-row"><span class="dim">Dreiecke</span><b id="st-tris">--</b></div>
+      <div class="stats-row"><span class="dim">Backend</span><b id="st-backend">--</b></div>
+      <div class="stats-row"><span class="dim">Qualität</span><b id="st-quality">--</b></div>
+      <div class="stats-row"><span class="dim">Auflösung</span><b id="st-res">--</b></div>
+    </section>
+
+    <!-- Titel oben rechts -->
+    <header id="badge" class="panel">
+      <span class="badge-title">ELDORADO</span>
+      <span class="badge-sub">Meilenstein 3 · Stadt Zürich 2090</span>
+    </header>
+
+    <!-- Steuerung unten links -->
+    <section id="controls" class="panel" aria-label="Steuerung">
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Laufen · <kbd>Shift</kbd> Rennen · <kbd>Leertaste</kbd> Springen</div>
+      <div><kbd>Maus</kbd> Kamera · <kbd>Rad</kbd> Zoom · <kbd>E</kbd> Laden / Ein-/Aussteigen · <kbd>F</kbd> Flugmodus</div>
+      <div><kbd>Linksklick</kbd> Schiessen (mit gekaufter Waffe)</div>
+      <div class="ctrl-dim">Auto: <kbd>W</kbd><kbd>S</kbd> Gas/Bremse · <kbd>A</kbd><kbd>D</kbd> Lenken · <kbd>Space</kbd> Handbremse · <kbd>Shift</kbd> Boost</div>
+      <div class="ctrl-dim">Flug: <kbd>Maus</kbd> Flugrichtung · <kbd>W</kbd><kbd>S</kbd> Schub · <kbd>A</kbd><kbd>D</kbd> Rolle · <kbd>Shift</kbd> Boost</div>
+      <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Grafikstufe</div>
+    </section>
+
+    <!-- Geld und Waffe unten rechts (über dem Fahrzeug-Panel) -->
+    <section id="wallet" class="panel" aria-label="Geld und Waffe">
+      <div class="stats-row"><span class="dim">Geld</span><b id="pi-money">250 CHF</b></div>
+      <div class="stats-row"><span class="dim">Waffe</span><b id="pi-weapon">–</b></div>
+    </section>
+
+    <!-- Fahrzeug-Anzeige unten rechts -->
+    <section id="vehicle" class="panel" aria-label="Fahrzeug" hidden>
+      <div class="veh-main"><span id="veh-kmh">0</span><small>km/h</small></div>
+      <div class="stats-row"><span class="dim">Modus</span><b id="veh-mode">Auto</b></div>
+      <div class="stats-row"><span class="dim">Höhe über Grund</span><b id="veh-alt">0 m</b></div>
+    </section>
+
+    <!-- Hinweis (z. B. "E – Einsteigen") -->
+    <div id="prompt" hidden></div>
+
+    <!-- Fadenkreuz (Zielen/Schiessen) -->
+    <div id="crosshair" aria-hidden="true"></div>
+
+    <!-- Lade- und Pause-Overlay -->
+    <div id="overlay">
+      <div class="overlay-card">
+        <div class="overlay-kicker">Open World · 2090</div>
+        <h1>ELDORADO</h1>
+        <p id="overlay-text">Renderer startet …</p>
+        <div id="quality-picker" hidden>
+          <span class="picker-label">Grafikstufe</span>
+          <div class="picker-buttons">
+            <button type="button" data-quality="low">Niedrig</button>
+            <button type="button" data-quality="medium">Mittel</button>
+            <button type="button" data-quality="high">Hoch</button>
+          </div>
+          <span id="quality-hint" class="picker-hint"></span>
+        </div>
+        <button type="button" id="start-button" hidden>Klicken, um zu starten</button>
+        <div id="overlay-error" class="overlay-error" hidden></div>
+      </div>
+    </div>
+
+  </body>
+</html>
