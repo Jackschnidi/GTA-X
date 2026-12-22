@@ -448,10 +448,10 @@ export const HARBOR = {
   freighterDoor: { x: 290, z: 1303 },
   sailAway: { x: 300, z: 1450, yaw: 0 },
   piers: [
-    { x0: 44, x1: 54, z0: 1300, z1: 1348 },
-    { x0: 94, x1: 104, z0: 1300, z1: 1348 },
-    { x0: 146, x1: 156, z0: 1300, z1: 1348 },
-    { x0: 206, x1: 216, z0: 1300, z1: 1348 },
+    { x0: 44, x1: 54, z0: 1300, z1: 1320 },
+    { x0: 94, x1: 104, z0: 1300, z1: 1320 },
+    { x0: 146, x1: 156, z0: 1300, z1: 1320 },
+    { x0: 206, x1: 216, z0: 1300, z1: 1320 },
   ] as ReadonlyArray<{ x0: number; x1: number; z0: number; z1: number }>,
 } as const;
 
