@@ -6,6 +6,7 @@ import {
   type FromWorkerMsg,
   type SpawnSpec,
   type ToWorkerMsg,
+  type BoatClass,
   type VehicleInput,
   type VehicleKind,
   type VehicleMode,
@@ -194,9 +195,9 @@ export class PhysicsClient {
     this.post({ type: 'tuning', power });
   }
 
-  /** Fahrzeugtyp im Worker setzen (Auto, Flugauto, Heli, Flugzeug). */
-  setCraft(kind: VehicleKind): void {
-    this.post({ type: 'craft', kind });
+  /** Fahrzeugtyp im Worker setzen (Auto, Flugauto, Heli, Flugzeuge, Motorrad, Boot, Frachter). */
+  setCraft(kind: VehicleKind, boat?: BoatClass): void {
+    this.post({ type: 'craft', kind, boat });
   }
 
   reset(x: number, y: number, z: number, yaw: number): void {

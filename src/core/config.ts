@@ -29,11 +29,11 @@ export const QUALITY_SETTINGS: Record<QualityLevel, QualitySettings> = {
     antialias: false,
     shadows: false,
     shadowMapSize: 1024,
-    cameraFar: 720,
-    fogNear: 110,
-    fogFar: 620,
-    treeCount: 120,
-    rockCount: 50,
+    cameraFar: 1700,
+    fogNear: 220,
+    fogFar: 1500,
+    treeCount: 180,
+    rockCount: 60,
     minRenderScale: 0.6,
   },
   medium: {
@@ -43,11 +43,11 @@ export const QUALITY_SETTINGS: Record<QualityLevel, QualitySettings> = {
     antialias: true,
     shadows: true,
     shadowMapSize: 2048,
-    cameraFar: 1200,
-    fogNear: 150,
-    fogFar: 820,
-    treeCount: 220,
-    rockCount: 90,
+    cameraFar: 2400,
+    fogNear: 320,
+    fogFar: 2100,
+    treeCount: 360,
+    rockCount: 110,
     minRenderScale: 0.65,
   },
   high: {
@@ -57,11 +57,11 @@ export const QUALITY_SETTINGS: Record<QualityLevel, QualitySettings> = {
     antialias: true,
     shadows: true,
     shadowMapSize: 4096,
-    cameraFar: 2200,
-    fogNear: 200,
-    fogFar: 1300,
-    treeCount: 420,
-    rockCount: 180,
+    cameraFar: 3400,
+    fogNear: 420,
+    fogFar: 2900,
+    treeCount: 640,
+    rockCount: 200,
     minRenderScale: 0.75,
   },
 };
@@ -71,9 +71,11 @@ export const MAX_TREES = QUALITY_SETTINGS.high.treeCount;
 export const MAX_ROCKS = QUALITY_SETTINGS.high.rockCount;
 
 export const WORLD = {
-  halfSize: 820,
-  playHalfSize: 760,
-  terrainSegments: 256,
+  halfSize: 2800,
+  playHalfSize: 2700,
+  /** Ab diesem Abstand zur Mitte geht es zurück in den Hafen. */
+  farLimit: 2450,
+  terrainSegments: 300,
 } as const;
 
 export const PALETTE = {

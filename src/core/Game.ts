@@ -15,16 +15,18 @@ import { Sky } from '../world/Sky';
 import { IDLE_INPUT, Player, type PlayerInput } from '../player/Player';
 import { ThirdPersonCamera } from '../player/ThirdPersonCamera';
 import { VehicleSystem, type VehicleDebug } from '../vehicle/VehicleSystem';
-import type { VehicleInput, VehicleMode } from '../physics/protocol';
+import { isPlaneKind, type BoatClass, type VehicleInput, type VehicleMode } from '../physics/protocol';
+import { WORLD } from './config';
 import { NpcSystem } from '../actors/NpcSystem';
 import { TrafficSystem } from '../actors/TrafficSystem';
 import { TrainSystem } from '../actors/TrainSystem';
 import { PoliceSystem } from '../actors/PoliceSystem';
 import { ShopSystem } from '../shop/ShopSystem';
 import { WeaponSystem } from '../shop/WeaponSystem';
-import { BLOCKS, BUILDINGS, SHOPS, allColliders, type ColliderBox } from '../world/cityLayout';
+import { BLOCKS, BUILDINGS, HARBOR, SEA_Y, SHOPS, allColliders, type ColliderBox } from '../world/cityLayout';
 import { ClubSystem, CLUB, type ClubDebugInfo } from '../club/ClubSystem';
 import { WorkshopSystem } from '../shop/WorkshopSystem';
+import { HarborSystem, HELM } from '../harbor/HarborSystem';
 import type { CarCustomization } from '../vehicle/VehicleModel';
 import { Hud } from '../ui/Hud';
 
@@ -62,10 +64,13 @@ export interface GameSnapshot {
   vehicleHealth: number;
   busted: boolean;
   elapsed: number;
-  interior: 'none' | 'club' | 'workshop';
+  interior: 'none' | 'club' | 'workshop' | 'freighter';
   club: ClubDebugInfo | null;
   workshop: WorkshopDebugInfo | null;
+  harbor: { inside: boolean; panelOpen: boolean; owned: Record<BoatStyle, boolean>; money: number } | null;
 }
+
+export type BoatStyle = BoatClass;
 
 export interface CityDebugInfo {
   buildings: number;
@@ -111,7 +116,9 @@ export class Game {
   private weapons: WeaponSystem | null = null;
   private club: ClubSystem | null = null;
   private workshop: WorkshopSystem | null = null;
-  private interior: 'none' | 'club' | 'workshop' = 'none';
+  private harbor: HarborSystem | null = null;
+  private interior: 'none' | 'club' | 'workshop' | 'freighter' = 'none';
+  private farTeleportTimer = 0;
   private shopPrompt = '';
   private trafficPrompt = '';
   private actionMsg = '';
@@ -194,6 +201,10 @@ export class Game {
       camCtl: this.camCtl,
       player: this.player,
       terrain: this.terrain,
+      onExit: (kind, boat) => {
+        if (kind === 'boat' && boat) this.harbor?.setSailing(boat, false);
+        if (kind === 'freighter') this.harbor?.setFreighterSailing(false);
+      },
     });
     this.scene.add(this.vehicle.model.group);
     try {
@@ -255,6 +266,18 @@ export class Game {
     this.scene.add(this.workshop.group, this.workshop.exteriorGroup);
     this.workshop.setTerrainBoxes(this.terrain.boxes);
     this.vehicle.applyCustomization(this.workshop.customization());
+
+    // Hafen mit Bootshändler, eigenen Booten und dem Frachter „Titan“ (versteckter Eingang).
+    this.harbor = new HarborSystem({
+      getMoney: () => this.shops?.wallet.money ?? 0,
+      spend: (n) => this.shops?.spend(n) ?? false,
+      teleport: (x, z, y) => this.teleportInternal(x, z, y),
+      getBoxes: () => this.terrain?.boxes ?? [],
+      onInsideChange: (inside) => this.setInterior(inside ? 'freighter' : 'none'),
+      boardFreighter: () => this.boardFreighter(),
+    });
+    this.scene.add(this.harbor.group);
+    this.harbor.setTerrainBoxes(this.terrain.boxes);
 
     // Explosions-Effekt (kurzer Leuchtball).
     const exMesh = new THREE.Mesh(
@@ -410,7 +433,8 @@ export class Game {
 
     const clubBlock = this.club?.blocksMovement ?? false;
     const wsBlock = this.workshop?.blocksMovement ?? false;
-    const modal = shopOpen || clubBlock || wsBlock;
+    const harborBlock = this.harbor?.blocksMovement ?? false;
+    const modal = shopOpen || clubBlock || wsBlock || harborBlock;
     const inInterior = this.interior !== 'none';
     if (modal && input.locked) input.exitPointerLock();
 
@@ -429,12 +453,16 @@ export class Game {
     // Interaktion (E): Werkstatt/Nachtclub haben Vorrang vor den Läden.
     let uiInteract = false;
     if (active && !vehicle.occupied && input.wasPressed('interact')) {
-      if (wsBlock) {
+      if (harborBlock) {
+        uiInteract = this.harbor?.interact() ?? false;
+      } else if (wsBlock) {
         uiInteract = this.workshop?.interact() ?? false;
       } else if (clubBlock) {
         uiInteract = this.club?.interact(timeMs) ?? false;
       } else if (shopOpen && shops) {
         shops.toggle();
+        uiInteract = true;
+      } else if (this.harbor?.interact()) {
         uiInteract = true;
       } else if (this.workshop?.interact()) {
         uiInteract = true;
@@ -456,15 +484,21 @@ export class Game {
       }
     }
 
-    // Einsteigen in jedes Fahrzeug: Auto, Flugauto, Helikopter, Flugzeug (E).
-    if (active && traffic && !vehicle.occupied && input.wasPressed('interact') && !uiInteract && !inInterior) {
+    // Einsteigen in jedes Fahrzeug: Auto, Motorrad, Flugauto, Heli, Flugzeuge (E) – oder in ein eigenes Boot am Hafen.
+    if (active && !vehicle.occupied && input.wasPressed('interact') && !uiInteract && !inInterior) {
       const p = this.player.position;
-      const near = traffic.nearestAny(p.x, p.y + 1.0, p.z, 14);
-      if (near) {
-        const enterY = near.y + (near.kind === 'car' ? 0.2 : 0.6);
-        const flight = near.kind !== 'car';
-        vehicle.enterAt(near.x, enterY, near.z, near.yaw, flight, near.kind);
-        traffic.stunVehicle(near.kind, near.index, 15000);
+      const ownBoat = this.harbor?.nearestOwnedBoat(p.x, p.z) ?? null;
+      if (ownBoat && Math.abs(p.y - HARBOR.pad.y) < 3.5) {
+        this.harbor?.setSailing(ownBoat.style, true);
+        vehicle.enterAt(ownBoat.x, SEA_Y + 0.5, ownBoat.z, ownBoat.yaw, false, 'boat', ownBoat.style);
+      } else if (traffic) {
+        const near = traffic.nearestAny(p.x, p.y + 1.0, p.z, 14);
+        if (near) {
+          const kind = near.kind === 'moto' ? 'moto' : near.kind;
+          const flight = near.kind === 'aircar' || near.kind === 'heli' || near.kind === 'plane' || near.kind === 'cessna' || near.kind === 'jet';
+          vehicle.enterAt(near.x, 1.0, near.z, near.yaw, flight, kind);
+          traffic.stunVehicle(near.kind, near.index, 15000);
+        }
       }
     }
 
@@ -493,6 +527,8 @@ export class Game {
     // Nachtclub und Werkstatt aktualisieren (Prompts, Holo-Schild, NPCs, Minispiele).
     this.club?.update(dt, timeMs, input, this.player.position.x, this.player.position.y, this.player.position.z, this.qualityLevel);
     this.workshop?.update(dt, timeMs, this.player.position.x, this.player.position.y, this.player.position.z);
+    this.harbor?.update(dt, timeMs, this.player.position.x, this.player.position.y, this.player.position.z);
+    this.enforceWorldBounds(dt, timeMs, active);
 
     // Stadtleben: Fussgänger, Verkehr, Läden, Waffen (nur draussen).
     if (!inInterior) {
@@ -516,7 +552,10 @@ export class Game {
       const p = this.player.position;
       const nearVeh = traffic.nearestAny(p.x, p.y + 1.0, p.z, 14);
       if (nearVeh) {
-        const label = nearVeh.kind === 'car' ? 'Auto' : nearVeh.kind === 'aircar' ? 'Flugauto' : nearVeh.kind === 'heli' ? 'Helikopter' : 'Flugzeug';
+        const LABELS: Record<string, string> = {
+          car: 'Auto', moto: 'Motorrad', aircar: 'Flugauto', heli: 'Helikopter', plane: 'Verkehrsflugzeug', cessna: 'Cessna', jet: 'Privatjet',
+        };
+        const label = LABELS[nearVeh.kind] ?? 'Fahrzeug';
         this.trafficPrompt = `E – Einsteigen (${label})`;
       } else {
         this.trafficPrompt = '';
@@ -541,7 +580,7 @@ export class Game {
         const buildingImpact = this.buildingImpact(vd3.x, vd3.y, vd3.z, vd3.yaw, vd3.model, impactSpeed);
         if (buildingImpact !== null) {
           // Flugzeug: Zusammenstoss mit einem Gebäude = immer Explosion.
-          this.applyVehicleImpact(buildingImpact, timeMs, vd3.model === 'plane');
+          this.applyVehicleImpact(buildingImpact, timeMs, isPlaneKind(vd3.model));
         }
       }
       this.prevVehicleSpeed = vehicle.occupied ? vehicle.debug().speedAbs : 0;
@@ -656,12 +695,17 @@ export class Game {
   private pushHud(): void {
     const pr = this.currentPixelRatio();
     const v = this.vehicle?.getHud();
-    const interiorPrompt = this.interior === 'club' ? this.club?.getPrompt() ?? '' : this.workshop?.getPrompt() ?? '';
+    const interiorPrompt =
+      this.interior === 'club'
+        ? this.club?.getPrompt() ?? ''
+        : this.interior === 'freighter'
+          ? this.harbor?.getPrompt() ?? ''
+          : this.workshop?.getPrompt() ?? '';
     const action = this.nowMs < this.actionMsgUntil ? this.actionMsg : '';
     // Prompt nur aus dem aktiven Bereich (drinnen oder draussen).
     let prompt = action || interiorPrompt;
     if (!prompt && this.interior === 'none') {
-      prompt = this.club?.getPrompt() || this.workshop?.getPrompt() || this.shopPrompt || this.trafficPrompt || (v?.prompt ?? '');
+      prompt = this.club?.getPrompt() || this.workshop?.getPrompt() || this.harbor?.getPrompt() || this.shopPrompt || this.trafficPrompt || (v?.prompt ?? '');
     }
     this.hud.update({
       fps: this.stats.fps,
@@ -731,6 +775,11 @@ export class Game {
       z = (this.workshop?.entrance.z ?? 30) + 2.4;
       yaw = this.camCtl.yaw + Math.PI;
       label = 'In der Werkstatt';
+    } else if (this.interior === 'freighter') {
+      x = HARBOR.freighterDoor.x;
+      z = HARBOR.freighterDoor.z - 2;
+      yaw = this.camCtl.yaw + Math.PI;
+      label = 'Im Frachter „Titan“';
     } else if (this.vehicle?.occupied) {
       const vd = this.vehicle.debug();
       if (vd) {
@@ -744,8 +793,8 @@ export class Game {
 
   // ------------------------------------------------------------ Innenräume (Club, Werkstatt)
 
-  /** Blendet die Aussenwelt aus, wenn ein Innenraum (Club/Werkstatt) aktiv ist. */
-  private setInterior(kind: 'none' | 'club' | 'workshop'): void {
+  /** Blendet die Aussenwelt aus, wenn ein Innenraum (Club/Werkstatt/Frachter) aktiv ist. */
+  private setInterior(kind: 'none' | 'club' | 'workshop' | 'freighter'): void {
     this.interior = kind;
     const hidden = kind !== 'none';
     // Kamera im Raum halten, damit sie nicht hinter der Wand steht und nichts zeigt.
@@ -756,6 +805,11 @@ export class Game {
       this.camCtl.snap();
     } else if (kind === 'workshop') {
       this.camCtl.setBounds({ minX: 191.0, maxX: 209.0, minZ: -6.8, maxZ: 6.8, minY: 301.0, maxY: 305.4 });
+      this.camCtl.yaw = 0;
+      this.camCtl.pitch = 0.28;
+      this.camCtl.snap();
+    } else if (kind === 'freighter') {
+      this.camCtl.setBounds({ minX: 591.5, maxX: 608.5, minZ: -6.5, maxZ: 6.5, minY: 301.0, maxY: 305.2 });
       this.camCtl.yaw = 0;
       this.camCtl.pitch = 0.28;
       this.camCtl.snap();
@@ -770,10 +824,15 @@ export class Game {
     if (this.shops) this.shops.group.visible = !hidden;
     if (this.weapons) this.weapons.group.visible = !hidden;
     if (this.vehicle) this.vehicle.model.group.visible = !hidden;
-    // Die Club-Gruppe enthält auch den Innen-Chunk: nur in der Werkstatt ausblenden.
-    if (this.club) this.club.exteriorGroup.visible = kind !== 'workshop';
-    // Die Aussenfassade der Werkstatt nur im Club ausblenden (drinnen regelt die Werkstatt selbst).
-    if (this.workshop) this.workshop.exteriorGroup.visible = kind !== 'club';
+    // Die Club-Gruppe enthält auch den Innen-Chunk: nur in anderen Innenräumen ausblenden.
+    if (this.club) this.club.exteriorGroup.visible = kind !== 'workshop' && kind !== 'freighter';
+    // Die Aussenfassade der Werkstatt nur in anderen Innenräumen ausblenden (drinnen regelt die Werkstatt selbst).
+    if (this.workshop) this.workshop.exteriorGroup.visible = kind !== 'club' && kind !== 'freighter';
+    // Hafen: drinnen im Frachter bleibt nur der Innenraum sichtbar (HarborSystem schaltet ihn).
+    if (this.harbor) {
+      this.harbor.group.visible = kind === 'none' || kind === 'freighter';
+      this.harbor.exteriorGroup.visible = kind !== 'freighter';
+    }
     if (this.explosionMesh) this.explosionMesh.visible = !hidden && this.explosionT > 0;
   }
 
@@ -848,8 +907,35 @@ export class Game {
    * Auto/Flugauto nutzen die echte Modellgrösse (Breite 1,72 m, Länge 4,3 m) als
    * gerichtete Box (OBB) statt eines zu grossen Kreises.
    */
+  /** Zu weit draussen oder im Meer: zurück in den Hafen teleportieren (man darf sehr weit hinaus). */
+  private enforceWorldBounds(dt: number, timeMs: number, active: boolean): void {
+    if (this.interior !== 'none' || this.busted) return;
+    this.farTeleportTimer -= dt;
+    if (this.farTeleportTimer > 0) return;
+    this.farTeleportTimer = 0.25;
+    const driving = this.vehicle?.occupied ?? false;
+    let x = this.player.position.x;
+    let y = this.player.position.y;
+    let z = this.player.position.z;
+    if (driving) {
+      const vd = this.vehicle?.debug();
+      if (!vd) return;
+      x = vd.x;
+      y = vd.y;
+      z = vd.z;
+    }
+    const tooFar = Math.abs(x) > WORLD.farLimit || Math.abs(z) > WORLD.farLimit;
+    const inSea = !driving && active && y < SEA_Y - 0.3;
+    if (!tooFar && !inSea) return;
+    if (driving) this.vehicle?.exitFromApi();
+    this.teleportInternal(HARBOR.spawn.x, HARBOR.spawn.z);
+    this.setAction(tooFar ? 'Zu weit hinaus – zurück im Hafen' : 'Ins Meer gefallen – zurück im Hafen', timeMs + 2800);
+  }
+
   private buildingImpact(x: number, y: number, z: number, yaw: number, model: string, speedAbs: number): number | null {
-    const isCar = model === 'car' || model === 'aircar';
+    // Boote und Frachter fahren nur auf dem Wasser und prallen nicht an Gebäuden ab.
+    if (model === 'boat' || model === 'freighter') return null;
+    const isCar = model === 'car' || model === 'aircar' || model === 'moto';
     if (isCar) {
       const halfW = 0.86; // halbe Modellbreite
       const halfL = 2.16; // halbe Modelllänge
@@ -887,12 +973,13 @@ export class Game {
       }
       return null;
     }
-    const r = model === 'plane' ? 6.5 : 2.6;
-    const cy = model === 'plane' ? y + 2.0 : y + 0.8;
+    const planeKind = isPlaneKind(model as import('../physics/protocol').VehicleKind);
+    const r = model === 'jet' ? 11 : model === 'cessna' ? 4.5 : model === 'plane' ? 6.5 : 2.6;
+    const cy = model === 'plane' || model === 'cessna' || model === 'jet' ? y + 2.0 : y + 0.8;
     for (const c of this.buildingColliders) {
       if (x < c.minX - r || x > c.maxX + r || z < c.minZ - r || z > c.maxZ + r) continue;
       if (cy < c.bottom - 0.5 || cy > c.top + 0.8) continue;
-      if (speedAbs < 5 && model !== 'plane') continue;
+      if (speedAbs < 5 && !planeKind) continue;
       return speedAbs + 10;
     }
     return null;
@@ -954,6 +1041,7 @@ export class Game {
     this.shops?.close();
     this.club?.forceExit();
     this.workshop?.forceExit();
+    this.harbor?.forceExit();
     this.hud.showBusted();
   }
 
@@ -1047,6 +1135,7 @@ export class Game {
       interior: this.interior,
       club: this.club?.debug() ?? null,
       workshop: this.workshop?.debug() ?? null,
+      harbor: this.harbor?.debug() ?? null,
     };
   }
 
@@ -1062,6 +1151,7 @@ export class Game {
     // Teleport führt immer aus Innenräumen heraus.
     this.club?.forceExit();
     this.workshop?.forceExit();
+    this.harbor?.forceExit();
     this.teleportInternal(x, z, y);
   }
 
@@ -1092,6 +1182,40 @@ export class Game {
 
   addMoneyFromApi(amount: number): void {
     this.shops?.addMoney(amount);
+  }
+
+  /** Am Steuer des Frachters: Innenraum verlassen und den Frachter „Titan“ aufs Meer setzen. */
+  private boardFreighter(): void {
+    const vehicle = this.vehicle;
+    if (!vehicle) return;
+    this.harbor?.forceExit();
+    this.harbor?.setFreighterSailing(true);
+    vehicle.enterAt(HARBOR.sailAway.x, SEA_Y + 0.4, HARBOR.sailAway.z, HARBOR.sailAway.yaw, false, 'freighter');
+    this.setAction('Frachter „Titan“ – du hast das Ruder!', this.nowMs + 3200);
+  }
+
+  harborDebug(): { inside: boolean; panelOpen: boolean; owned: Record<BoatStyle, boolean>; money: number } | null {
+    return this.harbor?.debug() ?? null;
+  }
+
+  harborOpenDealerFromApi(): boolean {
+    return this.harbor?.openPanelForTest() ?? false;
+  }
+
+  harborBuyBoatFromApi(style: BoatStyle): boolean {
+    return this.harbor?.buyForTest(style) ?? false;
+  }
+
+  harborInteractFromApi(): boolean {
+    return this.harbor?.interact() ?? false;
+  }
+
+  /** Test-API: stellt die Spielfigur im Frachter an den Helm und übernimmt das Ruder. */
+  harborOpenHelmFromApi(): boolean {
+    if (!this.harbor?.isInside) return false;
+    this.teleportInternal(600 + HELM.x + 0.4, HELM.z + 0.6, 300.1);
+    this.harbor.update(0, performance.now(), this.player.position.x, this.player.position.y, this.player.position.z);
+    return this.harbor.interact();
   }
 
   /** Test-API: stellt die Spielfigur in der Werkstatt an die Werkbank und öffnet das Panel. */

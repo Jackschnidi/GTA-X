@@ -4,10 +4,12 @@
 // Gehsteigen. Alle Daten werden von Grafik, Kollision und Physik geteilt.
 
 import { mulberry32 } from './noise';
+import { SEA_Y, isSeaAt, terrainHeight } from './terrainHeight';
 
 export type Vec2 = [number, number];
 
-export const WATER_Y = -80;
+export { SEA_Y };
+export const WATER_Y = SEA_Y;
 export const LAKE_Z0 = 2000;
 export const RIVER_HALF = 0;
 export const RIVER_BANK = 10;
@@ -26,19 +28,23 @@ export function lakeCenterX(_z: number): number {
 export function lakeHalfWidth(_z: number): number {
   return 0;
 }
-export function isWater(_x: number, _z: number): boolean {
-  return false;
+export function isWater(x: number, z: number): boolean {
+  return isSeaAt(x, z);
 }
-export function waterMask(_x: number, _z: number): number {
-  return 0;
+export function waterMask(x: number, z: number): number {
+  const depth = SEA_Y - 0.6 - terrainHeight(x, z);
+  return depth <= 0 ? 0 : Math.min(1, depth / 11);
 }
 export function isInsidePlay(x: number, z: number): boolean {
-  return Math.abs(x) <= 760 && Math.abs(z) <= 760;
+  return Math.abs(x) <= 2450 && Math.abs(z) <= 2450;
 }
 
 // ---------------------------------------------------------------- Flughafen
 
-export const AIRPORT = { x0: 540, x1: 755, z0: 350, z1: 755 } as const;
+// Grosser Flughafen im Osten: 790 m breit, 490 m tief, Startbahn Ost-West (680 m).
+export const AIRPORT = { x0: 540, x1: 1330, z0: 250, z1: 740 } as const;
+/** Start-/Landebahn (Ost-West). */
+export const RUNWAY = { x0: 610, x1: 1290, zCenter: 470, halfWidth: 24, y: 0.34 } as const;
 
 // ---------------------------------------------------------------- Strassen
 
@@ -90,6 +96,12 @@ ROADS.push({
   name: 'Skyport-Zubringer',
   width: 16,
   points: [[480, 360], [560, 360]],
+});
+// Hafenstrasse: vom Stadtrand durch das Hafental bis zur Hafenplattform.
+ROADS.push({
+  name: 'Hafenstrasse',
+  width: 16,
+  points: [[150, 520], [150, 1040]],
 });
 
 // ---------------------------------------------------------------- Ampeln
@@ -280,7 +292,7 @@ export interface LandmarkBox {
 
 export const LANDMARKS = {
   nexus: { x: 60, z: -60 },
-  airport: { x: 647, z: 552 },
+  airport: { x: 935, z: 495 },
 } as const;
 
 /** Tankstellen: zwei Blöcke, in denen statt Gebäuden Tankstellen stehen. */
@@ -292,11 +304,11 @@ export const GAS_STATIONS: ReadonlyArray<{ x: number; z: number }> = BLOCKS.filt
 export const LANDMARK_BOXES: LandmarkBox[] = [
   // Nexus-Spire auf dem Nexus-Platz (Block 10.5..109.5 / -109.5..-10.5).
   { x0: 46, z0: -74, x1: 74, z1: -46, top: 170 },
-  // Flughafen: Terminal, Kontrollturm, Hangars.
-  { x0: 552, z0: 430, x1: 624, z1: 650, top: 16 },
-  { x0: 572, z0: 362, x1: 590, z1: 380, top: 48 },
-  { x0: 668, z0: 372, x1: 748, z1: 424, top: 14 },
-  { x0: 668, z0: 434, x1: 748, z1: 486, top: 14 },
+  // Flughafen: Terminal, Kontrollturm, zwei Hangars.
+  { x0: 620, z0: 270, x1: 820, z1: 330, top: 17 },
+  { x0: 862, z0: 282, x1: 880, z1: 300, top: 52 },
+  { x0: 1175, z0: 268, x1: 1310, z1: 348, top: 16 },
+  { x0: 1175, z0: 578, x1: 1310, z1: 658, top: 16 },
 ];
 
 // ---------------------------------------------------------------- Nachtclub-Gebäude
@@ -414,10 +426,88 @@ export function allColliders(): ColliderBox[] {
       out.push({ minX: gs.x + sx - 1.1, maxX: gs.x + sx + 1.1, minZ: gs.z - 3.2, maxZ: gs.z + 3.2, bottom: 0, top: 1.9 });
     }
   }
-  // Flughafen: Rollbahn/Helipads sind flache begehbare Platten.
-  out.push({ minX: AIRPORT.x0 + 70, maxX: AIRPORT.x1 - 12, minZ: AIRPORT.z0 + 30, maxZ: AIRPORT.z1 - 12, bottom: -0.2, top: 0.35 });
+  // Flughafen: Start-/Landebahn ist eine flache begehbare Platte.
+  out.push({ minX: RUNWAY.x0, maxX: RUNWAY.x1, minZ: RUNWAY.zCenter - RUNWAY.halfWidth, maxZ: RUNWAY.zCenter + RUNWAY.halfWidth, bottom: -0.2, top: RUNWAY.y });
+  // Hafen: Plattform, Stege und Frachter (mit Nische für den versteckten Eingang).
+  out.push({ minX: HARBOR.pad.x0, maxX: HARBOR.pad.x1, minZ: HARBOR.pad.z0, maxZ: HARBOR.pad.z1, bottom: -4, top: HARBOR.pad.y });
+  for (const pier of HARBOR.piers) {
+    out.push({ minX: pier.x0, maxX: pier.x1, minZ: pier.z0, maxZ: pier.z1, bottom: -4, top: HARBOR.pad.y });
+  }
+  for (const c of FREIGHTER_COLLIDERS) out.push({ ...c });
   return out;
 }
+
+// ---------------------------------------------------------------- Hafen, Boote, Frachter
+
+/** Hafenplattform im Süden (über dem Meer), Stege, Bootshändler und Frachter. */
+export const HARBOR = {
+  pad: { x0: 20, x1: 360, z0: 1040, z1: 1300, y: 1.2 },
+  /** Ankunftspunkt nach zu weitem Hinausgehen und nach dem Aussteigen aus dem Frachter. */
+  spawn: { x: 150, z: 1100 },
+  dealer: { x: 70, z: 1100, yaw: Math.PI },
+  freighterDoor: { x: 290, z: 1303 },
+  sailAway: { x: 300, z: 1450, yaw: 0 },
+  piers: [
+    { x0: 44, x1: 54, z0: 1300, z1: 1348 },
+    { x0: 94, x1: 104, z0: 1300, z1: 1348 },
+    { x0: 146, x1: 156, z0: 1300, z1: 1348 },
+    { x0: 206, x1: 216, z0: 1300, z1: 1348 },
+  ] as ReadonlyArray<{ x0: number; x1: number; z0: number; z1: number }>,
+} as const;
+
+export type BoatStyle = 'sailboat' | 'motorboat' | 'yacht-s' | 'yacht-l';
+
+export interface BoatDef {
+  style: BoatStyle;
+  name: string;
+  price: number;
+  desc: string;
+  /** Höchstgeschwindigkeit in m/s. */
+  maxSpeed: number;
+  mooring: { x: number; z: number; yaw: number };
+}
+
+export const BOATS: readonly BoatDef[] = [
+  { style: 'sailboat', name: 'Segelboot „Möwe“', price: 900, desc: 'Ruhiges Segelboot für Küstenfahrten', maxSpeed: 11, mooring: { x: 74, z: 1326, yaw: 0 } },
+  { style: 'motorboat', name: 'Motorboot „Pfeil“', price: 1800, desc: 'Schnelles Motorboot, wendig', maxSpeed: 24, mooring: { x: 124, z: 1326, yaw: 0 } },
+  { style: 'yacht-s', name: 'Kleine Jacht „Luna“', price: 4200, desc: 'Gemütliche Jacht mit Kajüte', maxSpeed: 18, mooring: { x: 181, z: 1326, yaw: 0 } },
+  { style: 'yacht-l', name: 'Grosse Jacht „El Dorado“', price: 9500, desc: 'Luxusjacht mit Sonnendeck', maxSpeed: 15, mooring: { x: 240, z: 1326, yaw: 0 } },
+];
+
+/** Frachter „Titan“: grosser Frachter am Hafen, sieht aus wie Deko – mit verstecktem Eingang. */
+export const FREIGHTER = {
+  x: 300,
+  z: 1314,
+  halfLength: 48,
+  halfWidth: 10,
+  /** Masse des Frachter-Körpers (Chassis-Mitte über Wasser). */
+  floatY: 2.0,
+  door: { x: 290, z: 1303, halfW: 1.6, depth: 8 },
+} as const;
+
+/** Kollision des Frachter-Rumpfs mit begehbarer Nische an der Nordseite (Stegseite). */
+export const FREIGHTER_COLLIDERS: ColliderBox[] = (() => {
+  const F = FREIGHTER;
+  const top = 22;
+  const x0 = F.x - F.halfLength;
+  const x1 = F.x + F.halfLength;
+  const z0 = F.z - F.halfWidth;
+  const z1 = F.z + F.halfWidth;
+  const dx0 = F.door.x - F.door.halfW;
+  const dx1 = F.door.x + F.door.halfW;
+  return [
+    { minX: x0, maxX: dx0, minZ: z0, maxZ: z1, bottom: -6, top },
+    { minX: dx1, maxX: x1, minZ: z0, maxZ: z1, bottom: -6, top },
+    { minX: dx0, maxX: dx1, minZ: z0 + F.door.depth, maxZ: z1, bottom: -6, top },
+  ];
+})();
+
+/** Geparkte Motorräder in der Stadt (zum Einsteigen). */
+export const PARKED_MOTOS: ReadonlyArray<{ x: number; z: number; yaw: number }> = [
+  { x: 18.5, z: 44.5, yaw: 0.35 },
+  { x: 58, z: 40, yaw: Math.PI },
+  { x: -22, z: 20.5, yaw: 1.2 },
+];
 
 // ---------------------------------------------------------------- Shops
 
@@ -622,7 +712,7 @@ export interface HeliLoopDef {
 export const HELI_LOOPS: HeliLoopDef[] = [
   { cx: 0, cz: 0, rx: 300, rz: 300, alt: 88 },
   { cx: 0, cz: 0, rx: 480, rz: 420, alt: 132 },
-  { cx: 647, cz: 540, rx: 90, rz: 140, alt: 64 },
+  { cx: 935, cz: 495, rx: 120, rz: 150, alt: 74 },
 ];
 
 export const PLANE_LOOPS: HeliLoopDef[] = [

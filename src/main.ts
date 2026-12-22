@@ -7,7 +7,7 @@ import type { CarCustomization } from './vehicle/VehicleModel';
 import type { QualityLevel } from './core/config';
 import type { SampleResult } from './core/Stats';
 import type { VehicleDebug } from './vehicle/VehicleSystem';
-import type { VehicleInput, VehicleMode } from './physics/protocol';
+import type { BoatClass as BoatStyle, VehicleInput, VehicleMode } from './physics/protocol';
 
 const game = new Game();
 
@@ -49,6 +49,12 @@ const api = {
   clubOpenBar: (): boolean => game.clubOpenBarFromApi(),
   clubBuyDrink: (id: string): boolean => game.clubBuyDrinkFromApi(id),
   addMoney: (amount: number): void => game.addMoneyFromApi(amount),
+  // Hafen, Boote, Frachter
+  harbor: () => game.harborDebug(),
+  harborOpenDealer: (): boolean => game.harborOpenDealerFromApi(),
+  harborBuyBoat: (style: BoatStyle): boolean => game.harborBuyBoatFromApi(style),
+  harborInteract: (): boolean => game.harborInteractFromApi(),
+  harborOpenHelm: (): boolean => game.harborOpenHelmFromApi(),
 };
 
 declare global {

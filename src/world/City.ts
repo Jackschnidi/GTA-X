@@ -13,6 +13,7 @@ import {
   GAS_STATIONS,
   LANDMARKS,
   ROADS,
+  RUNWAY,
   TRAFFIC_LIGHTS,
   TRAIN_TRACKS,
   type Vec2,
@@ -523,52 +524,70 @@ export class City {
     const g = this.glass;
     const n = this.glow;
     const AP = AIRPORT;
-    const cx = (AP.x0 + AP.x1) / 2;
+    const RW = RUNWAY;
+    const zc = RW.zCenter;
+    const rwZ0 = zc - RW.halfWidth;
+    const rwZ1 = zc + RW.halfWidth;
 
     // Bodenplatte des Flughafens.
     o.box(AP.x0, AP.x1, 0.0, 0.16, AP.z0, AP.z1, 0x242b55);
 
-    // Start-/Landebahn (Nord-Süd) mit Neonmarkierung.
-    const rwX0 = AP.x1 - 112;
-    const rwX1 = AP.x1 - 34;
-    const rwZ0 = AP.z0 + 30;
-    const rwZ1 = AP.z1 - 16;
-    o.box(rwX0, rwX1, 0.16, 0.34, rwZ0, rwZ1, 0x151a36);
-    for (let z = rwZ0 + 8; z < rwZ1 - 8; z += 14) {
-      n.box(cx - 0.45, cx + 0.45, 0.35, 0.4, z, z + 6, 0x9ff6ff);
+    // Start-/Landebahn (Ost-West, 680 m) mit Neonmarkierung.
+    o.box(RW.x0, RW.x1, 0.16, RW.y, rwZ0, rwZ1, 0x151a36);
+    for (let x = RW.x0 + 14; x < RW.x1 - 14; x += 16) {
+      n.box(x, x + 7, RW.y + 0.01, RW.y + 0.06, zc - 0.45, zc + 0.45, 0x9ff6ff);
     }
-    for (let z = rwZ0 + 3; z < rwZ1 - 3; z += 9) {
-      n.box(rwX0 + 2, rwX0 + 3, 0.35, 0.42, z, z + 3, 0xff4fd8);
-      n.box(rwX1 - 3, rwX1 - 2, 0.35, 0.42, z, z + 3, 0xff4fd8);
+    for (let x = RW.x0 + 3; x < RW.x1 - 3; x += 10) {
+      n.box(x, x + 3.4, RW.y + 0.01, RW.y + 0.08, rwZ0 + 1.5, rwZ0 + 2.5, 0xff4fd8);
+      n.box(x, x + 3.4, RW.y + 0.01, RW.y + 0.08, rwZ1 - 2.5, rwZ1 - 1.5, 0xff4fd8);
+    }
+    // Schwellenstreifen an beiden Enden.
+    for (let i = -5; i <= 5; i++) {
+      n.box(RW.x0 + 3, RW.x0 + 8, RW.y + 0.01, RW.y + 0.05, zc + i * 4 - 0.6, zc + i * 4 + 0.6, 0xffffff);
+      n.box(RW.x1 - 8, RW.x1 - 3, RW.y + 0.01, RW.y + 0.05, zc + i * 4 - 0.6, zc + i * 4 + 0.6, 0xffffff);
+    }
+    // Rollweg vom Vorfeld zur Bahn.
+    o.box(640, 1250, 0.16, 0.3, 440, rwZ0, 0x20264a);
+    n.box(640, 1250, 0.31, 0.36, zc - RW.halfWidth - 6, zc - RW.halfWidth - 5.2, 0xffd23f);
+    // Vorfeld (Apron) vor dem Terminal.
+    o.box(640, 1120, 0.16, 0.24, 336, 440, 0x262e58);
+    for (const px of [800, 925, 1025]) {
+      n.box(px - 14, px - 13.2, 0.25, 0.3, 356, 436, 0xffd23f);
+      n.box(px + 13.2, px + 14, 0.25, 0.3, 356, 436, 0xffd23f);
     }
 
     // Terminal (Glasfassade, farbiges Dach).
-    o.box(552, 624, 0, 15, 430, 650, 0x3a3f7c);
-    g.box(553, 623, 1.5, 13.5, 431, 649, 0x4f7fe0);
-    n.box(551, 625, 14.6, 16.0, 429, 651, 0x39e6ff);
-    for (let z = 450; z < 640; z += 26) {
-      n.box(624, 625, 3, 10, z, z + 12, 0xfff0a0);
+    o.box(620, 820, 0, 15, 270, 330, 0x3a3f7c);
+    g.box(621, 819, 1.5, 13.5, 270.6, 329.6, 0x4f7fe0);
+    n.box(619, 821, 14.6, 16.0, 269, 331, 0x39e6ff);
+    for (let x = 640; x < 800; x += 26) {
+      n.box(x, x + 12, 3, 10, 330, 331, 0xfff0a0);
     }
+    // Terminal-Anbau mit Neonrahmen.
+    o.box(680, 760, 0, 8, 336, 344, 0x2b3068);
+    n.box(679, 761, 7.6, 8.2, 344, 344.8, 0x2fe0ff);
 
     // Kontrollturm.
-    o.cyl(581, 0, 371, 4.6, 6.2, 26, 12, 0x3b3a78);
-    g.cyl(581, 26, 371, 6.4, 5.2, 8, 12, 0x4f8fe8);
-    o.cyl(581, 34, 371, 7.4, 7.4, 1.6, 12, 0x23274d);
-    n.cyl(581, 35.6, 371, 6.6, 6.6, 1.2, 12, 0x35e6ff);
-    o.cyl(581, 36.8, 371, 0.2, 0.5, 11, 6, 0xff5ad6);
+    const tx = 871;
+    const tz = 291;
+    o.cyl(tx, 0, tz, 4.6, 6.2, 30, 12, 0x3b3a78);
+    g.cyl(tx, 30, tz, 6.4, 5.2, 8, 12, 0x4f8fe8);
+    o.cyl(tx, 38, tz, 7.4, 7.4, 1.6, 12, 0x23274d);
+    n.cyl(tx, 39.6, tz, 6.6, 6.6, 1.2, 12, 0x35e6ff);
+    o.cyl(tx, 40.8, tz, 0.2, 0.5, 11, 6, 0xff5ad6);
 
-    // Hangars mit leuchtenden Toren.
-    for (const z0 of [372, 434]) {
-      o.box(668, 748, 0, 14, z0, z0 + 52, 0x30336a);
-      n.box(667, 669, 2, 12, z0 + 6, z0 + 46, 0xffd23f);
-      o.box(668, 748, 14, 15, z0, z0 + 52, 0x5050a0);
-      n.box(668, 748, 14.8, 15.4, z0, z0 + 0.8, 0x39e6ff);
+    // Hangars mit leuchtenden Toren (Tore nach Westen zum Vorfeld).
+    for (const z0 of [268, 578]) {
+      o.box(1175, 1310, 0, 14, z0, z0 + 80, 0x30336a);
+      n.box(1174, 1176, 2, 12, z0 + 10, z0 + 70, 0xffd23f);
+      o.box(1175, 1310, 14, 15, z0, z0 + 80, 0x5050a0);
+      n.box(1175, 1310, 14.8, 15.4, z0, z0 + 0.8, 0x39e6ff);
     }
 
     // Helipads im Süden des Flughafens.
     for (let i = 0; i < 3; i++) {
-      const hx = 562 + i * 34;
-      const hz = 692;
+      const hx = 600 + i * 40;
+      const hz = 694;
       n.cyl(hx, 0.17, hz, 7.5, 7.5, 0.12, 24, 0x2fe0ff);
       o.cyl(hx, 0.29, hz, 6.6, 6.6, 0.05, 24, 0x1b2045);
       n.box(hx - 2.8, hx - 1.9, 0.35, 0.42, hz - 3, hz + 3, 0xffffff);

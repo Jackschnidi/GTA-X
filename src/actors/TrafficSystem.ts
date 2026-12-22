@@ -4,10 +4,10 @@
 
 import * as THREE from 'three/webgpu';
 import {
-  AIRPORT,
   AIR_LOOPS,
   GROUND_LOOPS,
   HELI_LOOPS,
+  PARKED_MOTOS,
   PLANE_LOOPS,
   TRAFFIC_LIGHTS,
   trafficLightGreen,
@@ -17,8 +17,9 @@ import {
   type Vec2,
 } from '../world/cityLayout';
 import { mulberry32 } from '../world/noise';
+import { buildCessnaGeometry, buildJetGeometry, buildMotorcycleGeometry } from '../vehicle/ExtraModels';
 
-export type TrafficKind = 'car' | 'aircar' | 'heli' | 'plane';
+export type TrafficKind = 'car' | 'aircar' | 'heli' | 'plane' | 'cessna' | 'jet' | 'moto';
 
 export interface TrafficHit {
   x: number;
@@ -37,7 +38,7 @@ export interface NearbyVehicle {
 }
 
 interface ParkedVehicle {
-  kind: 'heli' | 'plane';
+  kind: 'heli' | 'plane' | 'cessna' | 'jet';
   x: number;
   y: number;
   z: number;
@@ -350,6 +351,18 @@ export class TrafficSystem {
   private readonly heliMesh: THREE.InstancedMesh;
   private readonly rotorMesh: THREE.InstancedMesh;
   private readonly planeMesh: THREE.InstancedMesh;
+  private readonly motoMesh: THREE.InstancedMesh;
+  private readonly motos: GroundCar[] = [];
+  private readonly landingPlane: THREE.Mesh;
+  private landingS = 0;
+  private readonly landingRoute: Array<[number, number, number]> = [
+    [-560, 470, 86], [-100, 470, 52], [250, 470, 28], [470, 470, 13],
+    [610, 470, 6.5], [665, 470, 3.0], [1150, 470, 3.0], [1280, 470, 4.0],
+    [1430, 470, 24], [1620, 680, 76], [1520, 1080, 116], [900, 1360, 128],
+    [200, 1360, 130], [-380, 1160, 122], [-680, 820, 104], [-680, 560, 92],
+  ];
+  private readonly landingCum: number[] = [];
+  private landingTotal = 1;
 
   private readonly targets: HitTarget[] = [];
   private readonly dummy = new THREE.Object3D();
@@ -467,23 +480,85 @@ export class TrafficSystem {
       this.planeMesh.setColorAt(i, col.setHex(i === 0 ? 0xffffff : 0xeef2f6));
     }
 
-    // --- Geparkte Helikopter und Flugzeuge am Flughafen (zum Einsteigen).
-    const parkDefs: Array<{ kind: 'heli' | 'plane'; x: number; y: number; z: number; yaw: number }> = [
-      { kind: 'heli', x: AIRPORT.x0 + 22, y: 1.4, z: AIRPORT.z1 - 63, yaw: 0 },
-      { kind: 'heli', x: AIRPORT.x0 + 56, y: 1.4, z: AIRPORT.z1 - 63, yaw: 0 },
-      { kind: 'plane', x: AIRPORT.x1 - 73, y: 2.3, z: AIRPORT.z0 + 180, yaw: 0 },
+    // --- Geparkte Helikopter, Flugzeuge, Cessna und Privatjet am Flughafen (zum Einsteigen).
+    const parkDefs: Array<{ kind: 'heli' | 'plane' | 'cessna' | 'jet'; x: number; y: number; z: number; yaw: number }> = [
+      { kind: 'heli', x: 600, y: 1.4, z: 694, yaw: 0 },
+      { kind: 'heli', x: 640, y: 1.4, z: 694, yaw: 0 },
+      { kind: 'plane', x: 800, y: 2.3, z: 400, yaw: Math.PI / 2 },
+      { kind: 'cessna', x: 925, y: 1.95, z: 396, yaw: Math.PI / 2 },
+      { kind: 'jet', x: 1025, y: 2.4, z: 396, yaw: Math.PI / 2 },
     ];
     for (const d of parkDefs) {
-      const geo = d.kind === 'heli' ? buildHeliBodyGeometry() : buildPlaneGeometry();
+      const geo =
+        d.kind === 'heli' ? buildHeliBodyGeometry()
+          : d.kind === 'plane' ? buildPlaneGeometry()
+            : d.kind === 'cessna' ? buildCessnaGeometry()
+              : buildJetGeometry();
       const mesh = new THREE.Mesh(geo, d.kind === 'heli' ? heliMat : planeMat);
       mesh.position.set(d.x, d.y, d.z);
       mesh.rotation.y = d.yaw;
       mesh.castShadow = true;
-      mesh.name = d.kind === 'heli' ? 'ParkedHeli' : 'ParkedPlane';
+      mesh.name = d.kind === 'heli' ? 'ParkedHeli' : d.kind === 'plane' ? 'ParkedPlane' : d.kind === 'cessna' ? 'ParkedCessna' : 'ParkedJet';
       this.group.add(mesh);
       const holder: ParkedVehicle = { ...d, stunUntil: 0, mesh };
       this.parked.push(holder);
-      this.targets.push({ kind: d.kind, radius: d.kind === 'heli' ? 4.5 : 9, pos: () => [holder.x, holder.y + 0.4, holder.z], holder });
+      const radius = d.kind === 'heli' ? 4.5 : d.kind === 'cessna' ? 6.5 : d.kind === 'jet' ? 11 : 9;
+      this.targets.push({ kind: d.kind, radius, pos: () => [holder.x, holder.y + 0.4, holder.z], holder });
+    }
+
+    // --- Motorräder: ein paar fahren auf den Runden, drei stehen in der Stadt.
+    const motoSpeedLoops = [0, 2, 3, 4, 5, 7];
+    const motoCap = PARKED_MOTOS.length + motoSpeedLoops.length * 2;
+    this.motoMesh = new THREE.InstancedMesh(buildMotorcycleGeometry(), planeMat, motoCap);
+    this.motoMesh.name = 'TrafficMotos';
+    this.motoMesh.frustumCulled = false;
+    this.motoMesh.castShadow = true;
+    const motoColors = [0xff3fd0, 0x2fe0ff, 0xffd23f, 0xffffff, 0x7cff6b, 0xff5a4a];
+    let mi = 0;
+    for (const li of motoSpeedLoops) {
+      const path = this.groundPaths[li]!;
+      for (let k = 0; k < 2; k++) {
+        const m: GroundCar = {
+          loop: li,
+          s: ((k + this.rng() * 0.3) / 2) * path.total,
+          lane: 3.1,
+          x: 0,
+          z: 0,
+          yaw: 0,
+          stunUntil: 0,
+        };
+        this.motos.push(m);
+        this.targets.push({ kind: 'moto', radius: 1.6, pos: () => [m.x, 0.8, m.z], holder: m });
+        this.motoMesh.setColorAt(mi++, col.setHex(motoColors[Math.floor(this.rng() * motoColors.length)] ?? 0xff3fd0));
+      }
+    }
+    for (const pm of PARKED_MOTOS) {
+      const m: GroundCar = { loop: -1, s: 0, lane: 0, x: pm.x, z: pm.z, yaw: pm.yaw, stunUntil: 0 };
+      this.motos.push(m);
+      this.targets.push({ kind: 'moto', radius: 1.6, pos: () => [m.x, 0.8, m.z], holder: m });
+      this.motoMesh.setColorAt(mi++, col.setHex(motoColors[Math.floor(this.rng() * motoColors.length)] ?? 0xff3fd0));
+    }
+    this.motoMesh.count = this.motos.length;
+    if (this.motoMesh.instanceColor) this.motoMesh.instanceColor.needsUpdate = true;
+    this.group.add(this.motoMesh);
+
+    // --- Ein Verkehrsflugzeug im Landeanflug: setzt auf der Startbahn auf, rollt aus und startet wieder.
+    const landingMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fb, vertexColors: true, roughness: 0.4, metalness: 0.3 });
+    this.landingPlane = new THREE.Mesh(buildPlaneGeometry(), landingMat);
+    this.landingPlane.name = 'LandingAirliner';
+    this.landingPlane.castShadow = true;
+    this.landingPlane.rotation.order = 'YXZ';
+    this.group.add(this.landingPlane);
+    {
+      let sum = 0;
+      const n = this.landingRoute.length;
+      for (let i = 0; i < n; i++) {
+        const a = this.landingRoute[i]!;
+        const b = this.landingRoute[(i + 1) % n]!;
+        this.landingCum.push(sum);
+        sum += Math.hypot(b[0] - a[0], b[1] - a[1]);
+      }
+      this.landingTotal = Math.max(1, sum);
     }
 
     const meshes: Array<[THREE.InstancedMesh, string]> = [
@@ -506,8 +581,8 @@ export class TrafficSystem {
     this.update(0, 0);
   }
 
-  get counts(): { cars: number; airCars: number; helis: number; planes: number } {
-    return { cars: this.cars.length, airCars: this.airCars.length, helis: this.helis.length, planes: this.planes.length };
+  get counts(): { cars: number; airCars: number; helis: number; planes: number; motos: number } {
+    return { cars: this.cars.length, airCars: this.airCars.length, helis: this.helis.length, planes: this.planes.length + 1, motos: this.motos.length };
   }
 
   /** Nächstes beliebiges Fahrzeug (Auto, Flugauto, Heli, Flugzeug) in Reichweite. */
@@ -543,6 +618,10 @@ export class TrafficSystem {
       const p = this.parked[i]!;
       consider(p.kind, i + 1000, p.x, p.y, p.z, p.yaw, p.stunUntil);
     }
+    for (let i = 0; i < this.motos.length; i++) {
+      const m = this.motos[i]!;
+      consider('moto', i, m.x, 0.8, m.z, m.yaw, m.stunUntil);
+    }
     return best;
   }
 
@@ -566,6 +645,9 @@ export class TrafficSystem {
     } else if (kind === 'plane') {
       const p = this.planes[index];
       if (p) p.stunUntil = until;
+    } else if (kind === 'moto') {
+      const m = this.motos[index];
+      if (m) m.stunUntil = until;
     }
   }
 
@@ -735,6 +817,42 @@ export class TrafficSystem {
     }
     this.planeMesh.instanceMatrix.needsUpdate = true;
 
+    // --- Motorräder (fahrend und geparkt)
+    for (let i = 0; i < this.motos.length; i++) {
+      const m = this.motos[i]!;
+      const stunned = m.stunUntil > 0 && now < m.stunUntil;
+      if (m.stunUntil > 0 && !stunned) m.stunUntil = 0;
+      if (!stunned && m.loop >= 0) {
+        const path = this.groundPaths[m.loop]!;
+        m.s += ((this.groundSpeeds[m.loop] ?? 10) + 4) * dt;
+        const p = path.sample(m.s, this.s);
+        m.x = p.x + -p.tz * m.lane;
+        m.z = p.z + p.tx * m.lane;
+        m.yaw = Math.atan2(p.tx, p.tz);
+      }
+      this.setMatrix(this.motoMesh, i, m.x, 0.4, m.z, m.yaw, 0, 0.06, !stunned);
+    }
+    this.motoMesh.instanceMatrix.needsUpdate = true;
+
+    // --- Landeanflug: das Verkehrsflugzeug setzt auf der Startbahn auf und startet wieder.
+    {
+      this.landingS = (this.landingS + 40 * dt) % this.landingTotal;
+      const n = this.landingRoute.length;
+      let i = 0;
+      while (i < n - 1 && this.landingS > this.landingCum[i + 1]!) i++;
+      const a = this.landingRoute[i]!;
+      const b = this.landingRoute[(i + 1) % n]!;
+      const segLen = Math.max(0.001, (this.landingCum[i + 1] ?? this.landingTotal) - this.landingCum[i]!);
+      const t = Math.min(1, Math.max(0, (this.landingS - this.landingCum[i]!) / segLen));
+      const lx = a[0] + (b[0] - a[0]) * t;
+      const lz = a[1] + (b[1] - a[1]) * t;
+      const ly = a[2] + (b[2] - a[2]) * t;
+      const yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
+      const pitch = -Math.atan2(b[2] - a[2], segLen) * 0.6;
+      this.landingPlane.position.set(lx, ly, lz);
+      this.landingPlane.rotation.set(pitch, yaw, 0);
+    }
+
     // --- Geparkte Flugzeuge/Helikopter.
     for (const p of this.parked) {
       const stunned = p.stunUntil > 0 && now < p.stunUntil;
@@ -760,6 +878,11 @@ export class TrafficSystem {
     // Bodenautos: nur wenn das Spielerfahrzeug tief genug ist.
     if (y < 4.5) {
       for (const c of this.cars) check('car', c, c.x, 0.8, c.z, 2.45);
+      for (const m of this.motos) check('moto', m, m.x, 0.8, m.z, 1.7);
+    }
+    {
+      const lp = this.landingPlane.position;
+      check('plane', this.landingPlane.userData as { stunUntil: number }, lp.x, lp.y, lp.z, 7.5);
     }
     // Luftfahrzeuge: Kollision in der Luft.
     for (const c of this.airCars) check('aircar', c, c.x, c.y, c.z, 2.7);

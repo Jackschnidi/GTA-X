@@ -10,7 +10,17 @@ import type { TestTerrain } from '../world/TestTerrain';
 import { terrainHeight } from '../world/terrainHeight';
 import { CAR_SPAWN } from '../world/trackLayout';
 import { PhysicsClient, type PhysicsReadyInfo } from '../physics/PhysicsClient';
-import { VEHICLE_SPEC, type VehicleInput, type VehicleMode, type VehicleState } from '../physics/protocol';
+import {
+  VEHICLE_SPEC,
+  isAircraftKind,
+  isBoatKind,
+  isPlaneKind,
+  type BoatClass,
+  type VehicleInput,
+  type VehicleMode,
+  type VehicleState,
+} from '../physics/protocol';
+import { HARBOR } from '../world/cityLayout';
 import { VehicleModel, type VehicleModelKind } from './VehicleModel';
 
 const ENTER_RADIUS = 4.9;
@@ -60,6 +70,8 @@ export interface VehicleDeps {
   camCtl: ThirdPersonCamera;
   player: Player;
   terrain: TestTerrain;
+  /** Wird beim Aussteigen gerufen (z. B. um Boot/Frachter am Hafen wieder einzublenden). */
+  onExit?: (kind: VehicleModelKind, boat: BoatClass | null) => void;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -97,6 +109,7 @@ export class VehicleSystem {
   private ready = false;
   private readyInfo: PhysicsReadyInfo = { version: '', initMs: 0 };
   private hud: VehicleHudState = { occupied: false, kmh: 0, mode: 'car', altitude: 0, prompt: '' };
+  private boatStyle: BoatClass = 'motorboat';
 
   constructor(deps: VehicleDeps) {
     this.deps = deps;
@@ -119,10 +132,14 @@ export class VehicleSystem {
     return wrapAngle(yaw + Math.PI);
   }
 
-  /** Kameraabstand im Flug: Flugzeug deutlich weiter weg als Auto/Heli. */
-  private static flightDistance(kind: VehicleModelKind): number {
+  /** Kameraabstand im Flug/Boot: grosse Fahrzeuge deutlich weiter weg als das Auto. */
+  private flightDistance(kind: VehicleModelKind, boat: BoatClass = this.boatStyle): number {
     if (kind === 'plane') return 34;
+    if (kind === 'cessna') return 24;
+    if (kind === 'jet') return 42;
     if (kind === 'heli') return 19;
+    if (kind === 'boat') return boat === 'sailboat' ? 20 : boat === 'motorboat' ? 15 : boat === 'yacht-s' ? 24 : 34;
+    if (kind === 'freighter') return 78;
     return 13;
   }
 
@@ -173,13 +190,17 @@ export class VehicleSystem {
       if (this.occupied && !justEntered) {
         const yaw = yawFromQuat(cur.qx, cur.qy, cur.qz, cur.qw);
         const kind = this.model.getKind();
-        const isAircraft = kind === 'heli' || kind === 'plane';
+        const isAircraft = isAircraftKind(kind);
+        const isPlane = isPlaneKind(kind);
+        const isBoat = isBoatKind(kind);
 
         // Flugmodus umschalten (F): Autos brauchen mindestens 80 km/h zum Abheben.
-        // Helikopter und Flugzeug haben keinen Fahrmodus (immer Flug).
-        if (active && input.wasPressed('flight')) {
+        // Helikopter, Flugzeuge und Boote haben keinen Fahrmodus.
+        if (active && input.wasPressed('flight') && !isBoat) {
           if (isAircraft) {
-            this.noteText = kind === 'plane' ? 'Flugzeug: W gibt Gas – Nase hoch zum Abheben' : 'Helikopter: Q hoch, E runter';
+            this.noteText = isPlane
+              ? 'Flugzeug: W gibt Gas – Nase hoch zum Abheben'
+              : 'Helikopter: Q hoch, E runter';
             this.noteTimer = 2.2;
           } else if (cur.mode === 'car') {
             const kmh = Math.abs(cur.speed) * 3.6;
@@ -189,7 +210,7 @@ export class VehicleSystem {
             } else {
               camCtl.yaw = VehicleSystem.camYawBehind(yaw);
               camCtl.pitch = FLIGHT_NEUTRAL_PITCH;
-              camCtl.distance = VehicleSystem.flightDistance(this.model.getKind());
+              camCtl.distance = this.flightDistance(kind);
               this.orbitYaw = 0;
               this.client.setMode('flight');
             }
@@ -217,7 +238,7 @@ export class VehicleSystem {
           let boost = input.isDown('sprint') || input.isSprintHeld();
           const flight = cur.mode === 'flight';
           // Q = hoch, E = runter (Auto im Flugmodus und Helikopter; Flugzeug nutzt Gas).
-          let lift = flight && kind !== 'plane'
+          let lift = flight && !isPlane
             ? (input.isDown('ascend') ? 1 : 0) - (input.isDown('descend') ? 1 : 0)
             : 0;
           if (!active) {
@@ -255,12 +276,18 @@ export class VehicleSystem {
           const altitude = Math.max(0, cur.y - terrainHeight(cur.x, cur.z));
           const landed = cur.clearance <= LANDED_CLEARANCE;
           let prompt: string;
-          if (cur.mode === 'car') {
+          if (isBoat) {
+            prompt = kind === 'freighter'
+              ? 'W/S – Gas · A/D – Rudern · E – Aussteigen'
+              : 'W/S – Gas · A/D – Lenken · E – Aussteigen';
+          } else if (kind === 'moto') {
+            prompt = 'W/S – Gas · A/D – Lenken · Leertaste – Bremse · E – Aussteigen';
+          } else if (cur.mode === 'car') {
             prompt = 'F – Abheben (ab 80 km/h) · E – Aussteigen';
-          } else if (kind === 'plane') {
-            prompt = landed
-              ? 'W – Gas geben zum Abheben · E – Aussteigen'
-              : 'W – Schub · Maus – Steuern · Landen zum Aussteigen';
+          } else if (isPlane) {
+            prompt = cur.clearance <= LANDED_CLEARANCE
+              ? 'W – Gas zum Abheben · A/D – Rollen · E – Aussteigen'
+              : 'W – Schub · S – Luftbremse · Maus – Steuern · Landen zum Aussteigen';
           } else if (kind === 'heli') {
             prompt = landed
               ? 'Q – Abheben · W – Vorwärts · E – Aussteigen'
@@ -329,16 +356,28 @@ export class VehicleSystem {
     const st = this.current;
     if (!st) return;
     const { camCtl, player, terrain } = this.deps;
+    const kind = this.model.getKind();
+    const boatKind = isBoatKind(kind);
     this.occupied = false;
     const yaw = yawFromQuat(st.qx, st.qy, st.qz, st.qw);
-    // Rechte Fahrzeugseite
-    const rx = Math.cos(yaw);
-    const rz = -Math.sin(yaw);
-    const lim = WORLD.playHalfSize;
-    const px = clamp(st.x + rx * EXIT_OFFSET, -lim, lim);
-    const pz = clamp(st.z + rz * EXIT_OFFSET, -lim, lim);
-    const ground = terrain.supportHeightAt(px, pz, 0.42, 100, 0);
-    const py = Math.max(ground, st.y - 0.75);
+    let px: number;
+    let pz: number;
+    let py: number;
+    if (boatKind) {
+      // Boote und Frachter: du gehst am Hafen an Land.
+      px = HARBOR.spawn.x;
+      pz = HARBOR.spawn.z;
+      py = Math.max(terrain.supportHeightAt(px, pz, 0.42, 100, 0), 0);
+    } else {
+      // Rechte Fahrzeugseite
+      const rx = Math.cos(yaw);
+      const rz = -Math.sin(yaw);
+      const lim = WORLD.playHalfSize;
+      px = clamp(st.x + rx * EXIT_OFFSET, -lim, lim);
+      pz = clamp(st.z + rz * EXIT_OFFSET, -lim, lim);
+      const ground = terrain.supportHeightAt(px, pz, 0.42, 100, 0);
+      py = Math.max(ground, st.y - 0.75);
+    }
     player.placeAt(px, py, pz);
     player.yaw = yaw;
     player.group.visible = true;
@@ -354,6 +393,7 @@ export class VehicleSystem {
       lookPitch: 0,
       lift: 0,
     });
+    this.deps.onExit?.(kind, kind === 'boat' ? this.boatStyle : null);
   }
 
   /** Tuning-Shop: Motorleistung an den Physik-Worker melden. */
@@ -407,21 +447,34 @@ export class VehicleSystem {
     return true;
   }
 
-  /** Steigt in ein beliebiges Fahrzeug ein (Auto, Flugauto, Heli, Flugzeug). */
-  enterAt(x: number, y: number, z: number, yaw: number, flight = false, kind: VehicleModelKind = flight ? 'aircar' : 'car'): void {
-    // Passendes Modell und Fahrverhalten: Auto, Helikopter oder Flugzeug.
-    this.model.setKind(kind);
-    this.client.setCraft(kind);
+  /** Steigt in ein beliebiges Fahrzeug ein (Auto, Flugauto, Heli, Flugzeuge, Motorrad, Boot, Frachter). */
+  enterAt(
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    flight = false,
+    kind: VehicleModelKind = flight ? 'aircar' : 'car',
+    boat?: BoatClass,
+  ): void {
+    const boatKind = isBoatKind(kind);
+    if (boat) this.boatStyle = boat;
+    // Passendes Modell und Fahrverhalten.
+    this.model.setKind(kind, boat);
+    this.client.setCraft(kind, boat);
     this.client.reset(x, y, z, yaw);
-    if (flight) this.client.setMode('flight');
+    if (!boatKind) {
+      this.client.setMode('car');
+      if (flight) this.client.setMode('flight');
+    }
     // occupied direkt setzen; die Kamera wird passend zum Modus ausgerichtet.
     this.occupied = true;
     this.justEnteredUntil = performance.now() + 300;
     this.deps.player.group.visible = false;
     this.deps.player.velocity.set(0, 0, 0);
     const camCtl = this.deps.camCtl;
-    camCtl.distance = flight ? VehicleSystem.flightDistance(kind) : 9.5;
-    camCtl.pitch = flight ? FLIGHT_NEUTRAL_PITCH : 0.24;
+    camCtl.distance = flight || boatKind ? this.flightDistance(kind, boat) : 9.5;
+    camCtl.pitch = flight ? FLIGHT_NEUTRAL_PITCH : boatKind ? 0.22 : 0.24;
     this.orbitYaw = 0;
     camCtl.yaw = VehicleSystem.camYawBehind(yaw);
     camCtl.snap();
@@ -439,6 +492,7 @@ export class VehicleSystem {
     if (!st) return false;
     const camCtl = this.deps.camCtl;
     const yaw = yawFromQuat(st.qx, st.qy, st.qz, st.qw);
+    if (isBoatKind(this.model.getKind())) return false;
     if (mode === 'flight') {
       if (st.mode === 'flight' || !this.occupied) return false;
       const kind = this.model.getKind();
@@ -449,7 +503,7 @@ export class VehicleSystem {
       }
       camCtl.yaw = VehicleSystem.camYawBehind(yaw);
       camCtl.pitch = FLIGHT_NEUTRAL_PITCH;
-      camCtl.distance = VehicleSystem.flightDistance(this.model.getKind());
+      camCtl.distance = this.flightDistance(kind);
       this.orbitYaw = 0;
       this.client.setMode('flight');
       return true;

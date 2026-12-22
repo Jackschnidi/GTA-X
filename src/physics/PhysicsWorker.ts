@@ -4,11 +4,14 @@
 
 import RAPIER from '@dimforge/rapier3d-compat';
 import { WORLD } from '../core/config';
-import { terrainHeight } from '../world/terrainHeight';
+import { SEA_Y, terrainHeight } from '../world/terrainHeight';
 import { allColliders } from '../world/cityLayout';
 import {
   NEUTRAL_INPUT,
   VEHICLE_SPEC,
+  isBoatKind,
+  isPlaneKind,
+  type BoatClass,
   type FromWorkerMsg,
   type SpawnSpec,
   type ToWorkerMsg,
@@ -59,6 +62,15 @@ const TAKEOFF_KICK = 7.5; // m/s nach oben beim Abheben
 const TAKEOFF_ASSIST = 1.6; // s sanftes Schweben nach dem Start
 
 const WORLD_LIMIT = WORLD.playHalfSize + 6;
+
+// --- Wasserfahrzeuge: Höchsttempo (m/s) und Wendigkeit (rad/s) je Bootsklasse
+const BOAT_SPECS: Record<BoatClass | 'freighter', { maxSpeed: number; turn: number; accel: number; draft: number }> = {
+  sailboat: { maxSpeed: 11, turn: 0.65, accel: 0.45, draft: 0.7 },
+  motorboat: { maxSpeed: 24, turn: 1.05, accel: 1.5, draft: 0.6 },
+  'yacht-s': { maxSpeed: 18, turn: 0.8, accel: 0.9, draft: 0.9 },
+  'yacht-l': { maxSpeed: 15, turn: 0.55, accel: 0.7, draft: 1.4 },
+  freighter: { maxSpeed: 8, turn: 0.22, accel: 0.28, draft: 2.4 },
+};
 
 interface Vec3 {
   x: number;
@@ -161,6 +173,9 @@ let thrustVisual = 0;
 let takeoffAssist = 0;
 let tunePower = 1; // Tuning-Shop: Motorleistung (1.0 = Serie)
 let craftKind: VehicleKind = 'car';
+let boatClass: BoatClass = 'motorboat';
+let boatYaw = 0;
+let boatSpeed = 0;
 
 let seq = 0;
 let acc = 0;
@@ -180,7 +195,7 @@ const wheelsOut: WheelState[] = [
 
 function buildTerrainCollider(w: RAPIER.World): void {
   const half = WORLD.halfSize;
-  const cells = 128; // 10 m Raster
+  const cells = 220; // ca. 25 m Raster über die ganze Insel und das Meer
   const step = (half * 2) / cells;
   const verts = new Float32Array((cells + 1) * (cells + 1) * 3);
   let vi = 0;
@@ -368,13 +383,47 @@ function enterCar(): void {
 
 function resetVehicle(x: number, y: number, z: number, yaw: number): void {
   if (!chassis || !vehicle) return;
+  const boat = isBoatKind(craftKind);
+  spawnSpec = { x, y, z, yaw };
   chassis.setTranslation({ x, y, z }, true);
   chassis.setRotation(yawQuat(yaw), true);
   chassis.setLinvel({ x: 0, y: 0, z: 0 }, true);
   chassis.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  if (boat) {
+    // Boote schwimmen: keine Schwerkraft, keine Räder.
+    mode = 'car';
+    chassis.setGravityScale(0, true);
+    boatYaw = yaw;
+    boatSpeed = 0;
+    for (let i = 0; i < 4; i++) {
+      vehicle.setWheelEngineForce(i, 0);
+      vehicle.setWheelBrake(i, 0);
+      vehicle.setWheelSteering(i, 0);
+    }
+    steer = 0;
+    thrustVisual = 0.12;
+    lastFlightYaw = yaw;
+    return;
+  }
+  if (craftKind === 'heli' || isPlaneKind(craftKind)) {
+    // Fluggeräte starten immer im Flugmodus (Flugzeuge rollen dort am Boden).
+    enterCar();
+    enterFlight();
+    flightYaw = yaw;
+    lastFlightYaw = yaw;
+    flightPitch = 0;
+    flightRoll = 0;
+    takeoffAssist = 0;
+    thrustVisual = 0;
+    steer = 0;
+    boatSpeed = 0;
+    return;
+  }
   if (mode === 'flight') enterCar();
+  chassis.setGravityScale(1, true);
   steer = 0;
   lastFlightYaw = yaw;
+  boatSpeed = 0;
 }
 
 // ------------------------------------------------------------------ Schritte
@@ -389,10 +438,12 @@ function stepCar(dt: number): void {
   const throttle = clamp(input.throttle, -1, 1);
   const steerIn = clamp(input.steer, -1, 1);
   const boosting = input.boost && throttle > 0.01;
-  const top = (boosting ? BOOST_TOP_SPEED : TOP_SPEED) * (1 + (tunePower - 1) * 0.6);
+  // Motorrad: etwas spritziger und wendiger als das Auto.
+  const moto = craftKind === 'moto';
+  const top = (boosting ? BOOST_TOP_SPEED : TOP_SPEED) * (1 + (tunePower - 1) * 0.6) * (moto ? 1.08 : 1);
 
   // Lenkung: bei hoher Geschwindigkeit weniger Einschlag.
-  const steerLimit = MAX_STEER / (1 + absSpeed * STEER_SPEED_FALLOFF);
+  const steerLimit = (MAX_STEER / (1 + absSpeed * STEER_SPEED_FALLOFF)) * (moto ? 1.15 : 1);
   steer += (steerIn * steerLimit - steer) * (1 - Math.exp(-dt * 7.5));
   // Die Fahrzeugnase zeigt nach +Z; ein positiver Einschlag dreht die Räder nach +X (links).
   // Eingabe +1 = rechts, darum negativ auf die Räder geben.
@@ -406,7 +457,7 @@ function stepCar(dt: number): void {
   let brake = 0;
   if (throttle > 0.01) {
     if (fwdSpeed < -1.0) brake = BRAKE_FORCE * throttle;
-    else engine = throttle * ENGINE_FORCE * tunePower * (boosting ? BOOST_FACTOR : 1) * clamp(1 - fwdSpeed / top, 0, 1);
+    else engine = throttle * ENGINE_FORCE * tunePower * (moto ? 1.25 : 1) * (boosting ? BOOST_FACTOR : 1) * clamp(1 - fwdSpeed / top, 0, 1);
   } else if (throttle < -0.01) {
     if (fwdSpeed > 1.0) brake = BRAKE_FORCE * -throttle;
     else engine = throttle * ENGINE_FORCE * REVERSE_FACTOR * clamp(1 + fwdSpeed / 14, 0, 1);
@@ -488,12 +539,27 @@ function stepFlight(dt: number): void {
   flightPitch = targetPitch;
   flightYaw = targetYaw;
 
+  const isPlane = isPlaneKind(craftKind);
+  const isCessna = craftKind === 'cessna';
+  const isJet = craftKind === 'jet';
+  const isHeli = craftKind === 'heli';
+  // Am Rollfeld rollt ein Flugzeug eben; Nase/Querlage sanft in die Waagrechte ziehen.
+  // Mit genug Fahrt und gezogener Nase hebt es ab.
+  const liftSpeed = isCessna ? 13 : isJet ? 20 : 17;
+  const clearance = isPlane ? measureClearance() : 99;
+  const lv0 = chassis.linvel();
+  const speedNow = Math.hypot(lv0.x, lv0.y, lv0.z);
+  const pullingUp = targetPitch > 0.12 && speedNow > liftSpeed + 4;
+  const rolling = isPlane && clearance < 1.0 && !pullingUp;
+  const rollUsed = rolling ? flightRoll * 0.15 : flightRoll;
+  const pitchUsed = rolling ? clamp(flightPitch, -0.02, 0.34) : flightPitch;
+
   const qYaw = yawQuat(flightYaw);
-  const qPitch: Quat = { x: Math.sin(-flightPitch / 2), y: 0, z: 0, w: Math.cos(-flightPitch / 2) };
-  const qRoll: Quat = { x: 0, y: 0, z: Math.sin(flightRoll / 2), w: Math.cos(flightRoll / 2) };
+  const qPitch: Quat = { x: Math.sin(-pitchUsed / 2), y: 0, z: 0, w: Math.cos(-pitchUsed / 2) };
+  const qRoll: Quat = { x: 0, y: 0, z: Math.sin(rollUsed / 2), w: Math.cos(rollUsed / 2) };
   const desired = quatMul(quatMul(qYaw, qPitch), qRoll);
   const cur = chassis.rotation();
-  const next = slerp(cur, desired, 1 - Math.exp(-dt * 7));
+  const next = slerp(cur, desired, 1 - Math.exp(-dt * (rolling ? 4 : 7)));
   chassis.setRotation(next, true);
   chassis.setAngvel({ x: 0, y: 0, z: 0 }, true);
 
@@ -507,38 +573,67 @@ function stepFlight(dt: number): void {
   let speed = Math.hypot(vx, vy, vz);
   const throttle = clamp(input.throttle, -1, 1);
   const boosting = input.boost && throttle > 0.01;
-  const isPlane = craftKind === 'plane';
-  const isHeli = craftKind === 'heli';
-  const top = (boosting ? FLIGHT_BOOST_TOP_SPEED : FLIGHT_TOP_SPEED) * (isPlane ? 1.15 : 1) * (1 + (tunePower - 1) * 0.6);
+  const top = (boosting ? FLIGHT_BOOST_TOP_SPEED : FLIGHT_TOP_SPEED) * (isPlane ? (isJet ? 1.5 : isCessna ? 0.82 : 1.15) : 1) * (1 + (tunePower - 1) * 0.6);
+  const thrustMul = isJet ? 1.3 : isCessna ? 0.72 : 1;
 
   let thrustAccel = 0;
-  if (throttle > 0.01) thrustAccel = throttle * FLIGHT_THRUST * (isPlane ? 1.1 : 1) * tunePower * (boosting ? FLIGHT_BOOST : 1) * Math.max(0.12, 1 - speed / top);
-  else if (throttle < -0.01) thrustAccel = throttle * FLIGHT_THRUST * (isPlane ? 0.2 : isHeli ? 0.6 : FLIGHT_REVERSE);
+  let airBrake = 0;
+  if (throttle > 0.01) thrustAccel = throttle * FLIGHT_THRUST * (isPlane ? thrustMul : 1) * tunePower * (boosting ? FLIGHT_BOOST : 1) * Math.max(0.12, 1 - speed / top);
+  else if (throttle < -0.01) {
+    // Flugzeuge fliegen nie rückwärts: negative Eingabe ist nur eine Luftbremse.
+    if (isPlane) airBrake = -throttle;
+    else thrustAccel = throttle * FLIGHT_THRUST * (isHeli ? 0.6 : FLIGHT_REVERSE);
+  }
 
   vx += fwd.x * thrustAccel * dt;
   vy += fwd.y * thrustAccel * dt;
   vz += fwd.z * thrustAccel * dt;
-  thrustVisual = throttle > 0.01 ? throttle * (boosting ? 1.5 : 1) : throttle < -0.01 ? 0.25 : 0.12;
+  thrustVisual = throttle > 0.01 ? throttle * (boosting ? 1.5 : 1) : throttle < -0.01 ? (isPlane ? 0.08 : 0.25) : 0.12;
 
   speed = Math.hypot(vx, vy, vz);
-  const drag = Math.min(0.9, FLIGHT_DRAG + (speed > top ? (speed - top) * 0.3 : 0)) * dt;
+  const drag = Math.min(0.92, FLIGHT_DRAG + airBrake * (rolling ? 1.6 : 0.7) + (speed > top ? (speed - top) * 0.3 : 0)) * dt;
   vx -= vx * drag;
   vy -= vy * drag;
   vz -= vz * drag;
 
   const along = vx * fwd.x + vy * fwd.y + vz * fwd.z;
-  const k = 1 - Math.exp(-dt * FLIGHT_GRIP);
+  const k = 1 - Math.exp(-dt * (rolling ? 9 : FLIGHT_GRIP));
   vx -= (vx - fwd.x * along) * k;
   vy -= (vy - fwd.y * along) * k;
   vz -= (vz - fwd.z * along) * k;
 
   if (isPlane) {
-    // Flugzeug: kein Schweben. Erst mit genug Gas/Fahrt erzeugt der Flügel Auftrieb,
+    // Flugzeug: kein Schweben. Erst mit genug Fahrt erzeugt der Flügel Auftrieb,
     // Nase hoch (Maus) lässt es steigen. Zu langsam = Strömungsabriss (sinkt).
     vy += GRAVITY * 0.3 * dt + Math.max(0, fwd.y) * speed * 0.55 * dt;
-    const lift = Math.max(0, speed - 16) * 0.36 + Math.max(0, speed - 30) * 0.12;
-    vy += Math.min(lift, 14) * dt;
-    if (speed < 14) vy -= 3.5 * dt;
+    const lift = Math.max(0, speed - liftSpeed) * 0.42 + Math.max(0, speed - liftSpeed - 14) * 0.12;
+    vy += Math.min(lift, 15) * dt;
+    if (speed < liftSpeed - 2) vy -= 3.5 * dt;
+    if (rolling) {
+      // Am Rollfeld: Bodenreibung bremst, ohne Gas steht das Flugzeug schnell.
+      if (vy > 0) vy = 0;
+      const roll = Math.exp(-dt * (throttle > 0.01 ? 0.05 : 0.9));
+      vx *= roll;
+      vz *= roll;
+      // Bugrad/Rudern am Boden: A/D lenkt das rollende Flugzeug.
+      const steerYaw = clamp(input.steer, -1, 1) * 0.7 * clamp(speed / 10, 0, 1) * dt;
+      if (steerYaw !== 0) {
+        const cs = Math.cos(steerYaw);
+        const sn = Math.sin(steerYaw);
+        const rx = vx * cs + vz * sn;
+        const rz = -vx * sn + vz * cs;
+        vx = rx;
+        vz = rz;
+      }
+      if (speed < 0.6 && throttle <= 0.01) { vx = 0; vz = 0; }
+    }
+    // Rückwärtsflug unmöglich: Geschwindigkeitsanteil gegen die Nase wird entfernt.
+    const back = vx * fwd.x + vy * fwd.y + vz * fwd.z;
+    if (back < 0) {
+      vx -= fwd.x * back;
+      vy -= fwd.y * back;
+      vz -= fwd.z * back;
+    }
   } else if (isHeli) {
     // Helikopter: schwebt. Q hebt senkrecht, E senkt senkrecht.
     if (input.lift !== 0) vy += clamp(input.lift, -1, 1) * 11 * dt;
@@ -561,6 +656,37 @@ function stepFlight(dt: number): void {
   chassis.setLinvel({ x: vx, y: vy, z: vz }, true);
 }
 
+/** Boote und Frachter: schwimmen auf dem Meeresspiegel und fahren nur auf Wasser. */
+function stepBoat(dt: number): void {
+  if (!chassis) return;
+  const spec = craftKind === 'freighter' ? BOAT_SPECS.freighter : BOAT_SPECS[boatClass];
+  const throttle = clamp(input.throttle, -1, 1);
+  const steerIn = clamp(input.steer, -1, 1);
+  const target = throttle >= 0 ? throttle * spec.maxSpeed : throttle * spec.maxSpeed * 0.3;
+  boatSpeed += (target - boatSpeed) * (1 - Math.exp(-dt * spec.accel * 1.6));
+  if (Math.abs(throttle) < 0.02) boatSpeed *= Math.exp(-dt * 0.35);
+  if (Math.abs(boatSpeed) < 0.03) boatSpeed = 0;
+  // Lenkung wirkt erst mit Fahrt; ein Frachter dreht nur langsam.
+  const turnFactor = clamp(Math.abs(boatSpeed) / 6, 0.15, 1) * (boatSpeed < 0 ? -1 : 1);
+  boatYaw += steerIn * spec.turn * turnFactor * dt;
+  const t = chassis.translation();
+  const fx = Math.sin(boatYaw);
+  const fz = Math.cos(boatYaw);
+  const nx = t.x + fx * boatSpeed * dt;
+  const nz = t.z + fz * boatSpeed * dt;
+  // Auf Land auflaufen verhindern (Strand, Stege, Flachwasser).
+  const canGo = terrainHeight(nx, nz) < SEA_Y - spec.draft;
+  const px = canGo ? nx : t.x;
+  const pz = canGo ? nz : t.z;
+  if (!canGo) boatSpeed *= 0.4;
+  const bob = Math.sin(performance.now() * 0.0016) * (craftKind === 'freighter' ? 0.06 : 0.09);
+  chassis.setTranslation({ x: px, y: SEA_Y + bob, z: pz }, true);
+  chassis.setRotation(yawQuat(boatYaw), true);
+  chassis.setLinvel({ x: fx * boatSpeed, y: 0, z: fz * boatSpeed }, true);
+  chassis.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  thrustVisual = Math.abs(boatSpeed) / spec.maxSpeed;
+}
+
 function measureClearance(): number {
   if (!world || !chassis || !chassisCollider) return 99;
   const t = chassis.translation();
@@ -578,7 +704,8 @@ function step(): void {
     resetVehicle(spawnSpec.x, spawnSpec.y, spawnSpec.z, spawnSpec.yaw);
   }
 
-  if (mode === 'car') stepCar(FIXED_DT);
+  if (isBoatKind(craftKind)) stepBoat(FIXED_DT);
+  else if (mode === 'car') stepCar(FIXED_DT);
   else stepFlight(FIXED_DT);
 
   world.step();
@@ -594,14 +721,15 @@ function postState(): void {
   const speed = lv.x * fwd.x + lv.y * fwd.y + lv.z * fwd.z;
   const speedAbs = Math.hypot(lv.x, lv.y, lv.z);
 
+  const boat = isBoatKind(craftKind);
   let grounded = false;
   for (let i = 0; i < 4; i++) {
     const w = wheelsOut[i]!;
     const travel = vehicle.wheelSuspensionLength(i);
     w.travel = travel === null ? SUSPENSION_REST : travel;
     w.steering = vehicle.wheelSteering(i) ?? 0;
-    // Im Flugmodus ist das Fahrwerk inaktiv (keine Radkontakte).
-    w.contact = mode === 'car' ? vehicle.wheelIsInContact(i) : false;
+    // Im Flugmodus und auf Booten ist das Fahrwerk inaktiv (keine Radkontakte).
+    w.contact = mode === 'car' && !boat ? vehicle.wheelIsInContact(i) : false;
     if (w.contact) grounded = true;
   }
 
@@ -623,7 +751,7 @@ function postState(): void {
     mode,
     grounded,
     wheels: wheelsOut.map((w) => ({ ...w })),
-    clearance: measureClearance(),
+    clearance: boat ? 0 : measureClearance(),
     thrust: thrustVisual,
   };
   post({ type: 'state', state });
@@ -663,6 +791,7 @@ self.onmessage = (ev: MessageEvent<ToWorkerMsg>): void => {
       break;
     case 'craft':
       craftKind = msg.kind;
+      if (msg.boat) boatClass = msg.boat;
       break;
     case 'tuning':
       tunePower = clamp(msg.power, 1, 2);

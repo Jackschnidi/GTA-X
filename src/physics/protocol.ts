@@ -1,7 +1,23 @@
 // Nachrichtenformat zwischen Hauptthread und Physik-Worker.
 
 export type VehicleMode = 'car' | 'flight';
-export type VehicleKind = 'car' | 'aircar' | 'heli' | 'plane';
+export type VehicleKind = 'car' | 'aircar' | 'heli' | 'plane' | 'cessna' | 'jet' | 'moto' | 'boat' | 'freighter';
+export type BoatClass = 'sailboat' | 'motorboat' | 'yacht-s' | 'yacht-l';
+
+/** Helikopter und alle Flugzeuge (Flugmodus, kein Fahren). */
+export function isAircraftKind(kind: VehicleKind): boolean {
+  return kind === 'heli' || kind === 'plane' || kind === 'cessna' || kind === 'jet';
+}
+
+/** Flächenflugzeuge (Startbahn, kein Schweben, kein Rückwärtsfliegen). */
+export function isPlaneKind(kind: VehicleKind): boolean {
+  return kind === 'plane' || kind === 'cessna' || kind === 'jet';
+}
+
+/** Wasserfahrzeuge (Schwimmen auf dem Meeresspiegel). */
+export function isBoatKind(kind: VehicleKind): boolean {
+  return kind === 'boat' || kind === 'freighter';
+}
 
 export interface VehicleInput {
   /** Gas/Bremse: -1 (rückwärts) bis 1 (vorwärts). Im Flug: Schub vor/zurück. */
@@ -86,7 +102,7 @@ export type ToWorkerMsg =
   | { type: 'init'; spawn: SpawnSpec }
   | { type: 'input'; input: VehicleInput }
   | { type: 'setMode'; mode: VehicleMode }
-  | { type: 'craft'; kind: VehicleKind }
+  | { type: 'craft'; kind: VehicleKind; boat?: BoatClass }
   | { type: 'tuning'; power: number }
   | { type: 'reset'; x: number; y: number; z: number; yaw: number };
 

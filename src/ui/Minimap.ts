@@ -2,12 +2,13 @@
 // Orte (Tankstellen, Tuning-Werkstatt, Waffenladen, Kleiderladen, Kiosks,
 // Club) sowie der Spieler als Pfeil in Blickrichtung.
 
-import { AIRPORT, BLOCKS, BUILDINGS, CLUB_SITE, GAS_STATIONS, GRID_LINES, SHOPS, WORKSHOP_SITE } from '../world/cityLayout';
+import { AIRPORT, BLOCKS, BUILDINGS, CLUB_SITE, FREIGHTER, GAS_STATIONS, GRID_LINES, HARBOR, SHOPS, WORKSHOP_SITE } from '../world/cityLayout';
+import { LAND_RECT } from '../world/terrainHeight';
 
 const SIZE = 180;
-// Kartenausschnitt: deckt die ganze Stadt und den Flughafen ab (einheitlicher Massstab).
-const MIN = -600;
-const MAX = 800;
+// Kartenausschnitt: Stadt, Flughafen und Hafen (einheitlicher Massstab).
+const MIN = -640;
+const MAX = 1460;
 const SPAN = MAX - MIN;
 
 const SHOP_STYLE: Record<string, { label: string; color: string }> = {
@@ -53,8 +54,17 @@ export class Minimap {
   draw(playerX: number, playerZ: number, yaw: number, clubDoor?: { x: number; z: number }, label?: string): void {
     const c = this.ctx;
     c.clearRect(0, 0, SIZE, SIZE);
-    c.fillStyle = '#0b1424';
+    // Meer rund um die Insel.
+    c.fillStyle = '#0a2238';
     c.fillRect(0, 0, SIZE, SIZE);
+
+    // --- Insel (Land) und Hafenplattform.
+    c.fillStyle = '#1b3140';
+    c.fillRect(px(LAND_RECT.x0), px(LAND_RECT.z0), px(LAND_RECT.x1) - px(LAND_RECT.x0), px(LAND_RECT.z1) - px(LAND_RECT.z0));
+    c.fillStyle = '#6b522f';
+    c.fillRect(px(HARBOR.pad.x0), px(HARBOR.pad.z0), px(HARBOR.pad.x1) - px(HARBOR.pad.x0), px(HARBOR.pad.z1) - px(HARBOR.pad.z0));
+    c.fillStyle = '#8b95a8';
+    c.fillRect(px(FREIGHTER.x - FREIGHTER.halfLength), px(FREIGHTER.z - FREIGHTER.halfWidth), px(FREIGHTER.x + FREIGHTER.halfLength) - px(FREIGHTER.x - FREIGHTER.halfLength), px(FREIGHTER.z + FREIGHTER.halfWidth) - px(FREIGHTER.z - FREIGHTER.halfWidth));
 
     // --- Blöcke: Parks, Plätze, Tankstellen-Grundstücke.
     for (const b of BLOCKS) {
@@ -144,6 +154,7 @@ export class Minimap {
     }
     if (clubDoor) badge(clubDoor.x, clubDoor.z, 'U', '#b06bff');
     badge(WORKSHOP_SITE.doorX, WORKSHOP_SITE.z0 - 2.2, 'T', '#7cff6b');
+    badge(HARBOR.dealer.x, HARBOR.dealer.z, 'H', '#2fe0ff');
 
     // --- Spieler: Pfeil in Blickrichtung (vorne = sin/cos yaw).
     const cx = px(Math.max(MIN, Math.min(MAX, playerX)));

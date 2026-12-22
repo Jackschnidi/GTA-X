@@ -266,3 +266,9 @@ Messung: `window.__eldorado.sample(sekunden)` misst FPS (Durchschnitt, 1-%-Low),
 - [x] Auto-Hitbox an das Modell angepasst: Gebäude-Kollision als gerichtete Box (1,72 × 4,3 m, Höhe 0,42–0,78 m), Verkehrs-/Zug-Radien kleiner.
 - [x] Lowrider-Upgrade in der Werkstatt (450 CHF): Höhe verstellen (−0.22 bis +0.10 m) und Vorne/Hinten/Links/Rechts/Überall springen lassen (Feder-Dämpfer am Vorschau- und Spielerauto, Neon-Unterboden).
 - [x] Tuning-Werkstatt „Turbo-Schmiede" ist jetzt wie der Club in einem bestehenden Stadthaus (`WORKSHOP_SITE`, nahe Startpunkt, Front an der Strasse) mit Garagentor, Neonrahmen und Schild. Alte Kiosk-Variante aus SHOPS entfernt. Hineinlaufen in die Tor-Nische betritt die Werkstatt, Hinauslaufen durch das Südportal führt zurück. Innen-Chunk in der Szene + Hemisphärenlicht; per Screenshot geprüft (Boden, Drehteller, Vorschau-Auto sichtbar).
+- [x] Grosse Insel mit Meer: Welt auf 5600 m erweitert, Hügel/Wald/Strände rund um Stadt und Flughafen, Meer rundherum (Wasserfläche auf Meeresspiegel). Zu weit draussen oder im Meer → zurück in den Hafen (bis 2450 m darf man hinaus).
+- [x] Flughafen vergrössert (Startbahn Ost-West, 680 m, Terminal, Tower, 2 Hangars, Vorfeld, Helipads). Verkehrsflugzeug im Landeanflug setzt auf, rollt aus und startet wieder.
+- [x] Hafen im Süden mit Plattform, Stegen, Bootshändler (Segelboot, Motorboot, kleine und grosse Jacht kaufbar, localStorage). Boote schwimmen und fahren nur auf Wasser.
+- [x] Frachter „Titan“ am Hafen sieht wie Deko aus, hat einen versteckten Eingang (Nische) → Innenraum mit Brücke; am Helm E drücken und den Frachter aufs Meer fahren.
+- [x] Motorräder: fahren im Verkehr, drei stehen in der Stadt, ein Motorrad ist einsteigbar und fahrbar.
+- [x] Flieger: Cessna und Privatjet (geparkt am Flughafen, einsteigbar) mit eigener Flugphysik; Flugzeuge können nicht rückwärts fliegen (S = Luftbremse), Rollen am Boden mit A/D, Abheben erst mit genug Fahrt und gezogener Nase.

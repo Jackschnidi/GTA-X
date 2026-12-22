@@ -3,21 +3,15 @@
 // Hindernisse der Stadt für die Spieler-Kollision.
 
 import * as THREE from 'three/webgpu';
-import { MAX_ROCKS, MAX_TREES, PALETTE, WORLD, type QualitySettings } from '../core/config';
+import { MAX_ROCKS, MAX_TREES, WORLD, type QualitySettings } from '../core/config';
 import { clamp, fbm2, mulberry32, smoothstep } from './noise';
-import { terrainHeight } from './terrainHeight';
+import { SEA_Y, terrainHeight } from './terrainHeight';
 import {
   AIRPORT,
   CITY_RECT,
-  LAKE_Z0,
   LANDMARK_BOXES,
-  RIVER_HALF,
   ROADS,
-  WATER_Y,
   allColliders,
-  lakeCenterX,
-  lakeHalfWidth,
-  riverX,
   waterMask,
 } from './cityLayout';
 import { City } from './City';
@@ -170,61 +164,23 @@ export class TestTerrain {
   // ---------------------------------------------------------------- Wasser
 
   private buildWater(): void {
-    const pos: number[] = [];
-    const nrm: number[] = [];
-    const tri = (p: [number, number], q: [number, number], r: [number, number]): void => {
-      for (const pt of [p, q, r]) {
-        pos.push(pt[0], WATER_Y, pt[1]);
-        nrm.push(0, 1, 0);
-      }
-    };
-    const quad = (P0: [number, number], P1: [number, number], P2: [number, number], P3: [number, number]): void => {
-      // Windung so wählen, dass die Normale nach oben zeigt.
-      const ny = (P1[0] - P0[0]) * (P2[1] - P0[1]) - (P1[1] - P0[1]) * (P2[0] - P0[0]);
-      if (ny >= 0) {
-        tri(P0, P1, P2);
-        tri(P0, P2, P3);
-      } else {
-        tri(P0, P2, P1);
-        tri(P0, P3, P2);
-      }
-    };
-
-    const step = 20;
-    // See (Süden): Breite wächst nach Süden.
-    for (let z = LAKE_Z0; z < 640; z += step) {
-      const z1 = Math.min(640, z + step);
-      const a0 = lakeCenterX(z) - lakeHalfWidth(z) - 2;
-      const b0 = lakeCenterX(z) + lakeHalfWidth(z) + 2;
-      const a1 = lakeCenterX(z1) - lakeHalfWidth(z1) - 2;
-      const b1 = lakeCenterX(z1) + lakeHalfWidth(z1) + 2;
-      quad([a0, z], [b0, z], [b1, z1], [a1, z1]);
-    }
-    // Fluss (Limmat) vom See nach Norden.
-    for (let z = LAKE_Z0; z > -640; z -= step) {
-      const z1 = Math.max(-640, z - step);
-      const a0 = riverX(z) - RIVER_HALF - 2;
-      const b0 = riverX(z) + RIVER_HALF + 2;
-      const a1 = riverX(z1) - RIVER_HALF - 2;
-      const b1 = riverX(z1) + RIVER_HALF + 2;
-      quad([a0, z], [b0, z], [b1, z1], [a1, z1]);
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nrm), 3));
-    geo.computeBoundingSphere();
+    // Grosses Meer rund um die Insel: eine grosse Wasserfläche auf Meeresspiegelniveau.
+    const size = WORLD.halfSize * 2 + 400;
+    const geo = new THREE.PlaneGeometry(size, size, 1, 1);
+    geo.rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(
       geo,
       new THREE.MeshStandardMaterial({
-        color: PALETTE.water,
-        roughness: 0.12,
-        metalness: 0.15,
+        color: 0x1d6f9e,
+        roughness: 0.1,
+        metalness: 0.2,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.88,
       }),
     );
+    mesh.position.y = SEA_Y;
     mesh.name = 'Water';
+    mesh.receiveShadow = false;
     this.group.add(mesh);
   }
 
@@ -312,15 +268,14 @@ export class TestTerrain {
       }
     }
 
-    // 2) Wald auf den Hügeln ausserhalb der Stadt
-    const maxAttempts = 90000;
+    // 2) Wald auf den Hügeln rund um Stadt und Flughafen (Inselrand)
+    const maxAttempts = 160000;
     let attempts = 0;
     while (this.coniferTotal < MAX_TREES || this.broadleafTotal < MAX_TREES) {
       attempts++;
       if (attempts > maxAttempts) break;
-      const x = (rng() * 2 - 1) * 600;
-      const z = (rng() * 2 - 1) * 600;
-      if (distOutsideCity(x, z) < 16) continue;
+      const x = -900 + rng() * 2540;
+      const z = -900 + rng() * 2000;
       if (x > AIRPORT.x0 - 12 && x < AIRPORT.x1 + 12 && z > AIRPORT.z0 - 12 && z < AIRPORT.z1 + 12) continue;
       if (waterMask(x, z) > 0.03) continue;
       const h = terrainHeight(x, z);
@@ -358,8 +313,8 @@ export class TestTerrain {
     let rockAttempts = 0;
     while (this.rockTotal < MAX_ROCKS && rockAttempts < MAX_ROCKS * 80) {
       rockAttempts++;
-      const x = (rockRng() * 2 - 1) * 600;
-      const z = (rockRng() * 2 - 1) * 600;
+      const x = -900 + rockRng() * 2540;
+      const z = -900 + rockRng() * 2000;
       if (distOutsideCity(x, z) < 8) continue;
       if (x > AIRPORT.x0 - 12 && x < AIRPORT.x1 + 12 && z > AIRPORT.z0 - 12 && z < AIRPORT.z1 + 12) continue;
       if (waterMask(x, z) > 0.02) continue;

@@ -3,8 +3,15 @@
 // die Modelle, die auch am Flughafen geparkt sind (gleiche Geometrie wie im Verkehr).
 
 import * as THREE from 'three/webgpu';
-import { VEHICLE_SPEC, type VehicleState, type VehicleKind } from '../physics/protocol';
+import { VEHICLE_SPEC, type BoatClass, type VehicleState, type VehicleKind } from '../physics/protocol';
 import { buildHeliBodyGeometry, buildPlaneGeometry, buildRotorGeometry } from '../actors/TrafficSystem';
+import {
+  buildBoatGeometry,
+  buildCessnaGeometry,
+  buildFreighterGeometry,
+  buildJetGeometry,
+  buildMotorcycleGeometry,
+} from './ExtraModels';
 
 const WHEEL_RADIUS = VEHICLE_SPEC.wheelRadius;
 
@@ -57,7 +64,18 @@ export class VehicleModel {
   private readonly carGroup = new THREE.Group();
   private readonly heliGroup = new THREE.Group();
   private readonly planeGroup = new THREE.Group();
+  private readonly motoGroup = new THREE.Group();
+  private readonly cessnaGroup = new THREE.Group();
+  private readonly jetGroup = new THREE.Group();
+  private readonly boatGroups: Record<BoatClass, THREE.Group> = {
+    sailboat: new THREE.Group(),
+    motorboat: new THREE.Group(),
+    'yacht-s': new THREE.Group(),
+    'yacht-l': new THREE.Group(),
+  };
+  private readonly freighterGroup = new THREE.Group();
   private kind: VehicleModelKind = 'car';
+  private boatStyle: BoatClass = 'motorboat';
 
   private readonly wheels: WheelVisual[] = [];
   private readonly thrusterMat: THREE.MeshStandardMaterial;
@@ -84,7 +102,15 @@ export class VehicleModel {
     this.carGroup.name = 'VehicleCar';
     this.heliGroup.name = 'VehicleHeli';
     this.planeGroup.name = 'VehiclePlane';
-    this.group.add(this.carGroup, this.heliGroup, this.planeGroup);
+    this.motoGroup.name = 'VehicleMoto';
+    this.cessnaGroup.name = 'VehicleCessna';
+    this.jetGroup.name = 'VehicleJet';
+    this.freighterGroup.name = 'VehicleFreighter';
+    this.group.add(
+      this.carGroup, this.heliGroup, this.planeGroup, this.motoGroup, this.cessnaGroup, this.jetGroup,
+      this.boatGroups.sailboat, this.boatGroups.motorboat, this.boatGroups['yacht-s'], this.boatGroups['yacht-l'],
+      this.freighterGroup,
+    );
 
     const pearl = new THREE.MeshStandardMaterial({ color: 0xe9eef3, roughness: 0.32, metalness: 0.45 });
     this.pearlMat = pearl;
@@ -135,8 +161,36 @@ export class VehicleModel {
     this.buildCarExtras(add, dark, teal);
     this.buildHeli();
     this.buildPlane();
+    this.buildExtraModels();
 
     this.setKind('car');
+  }
+
+  /** Motorrad, Cessna, Privatjet, Boote und Frachter aus den prozeduralen Geometrien. */
+  private buildExtraModels(): void {
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0.3 });
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.35, metalness: 0.35 });
+    const addMesh = (geo: THREE.BufferGeometry, parent: THREE.Group, y: number): void => {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.y = y;
+      mesh.castShadow = true;
+      parent.add(mesh);
+    };
+    // Motorrad: Räder unten bei -0.38 → um -0.46 absenken, damit sie wie beim Auto auf dem Boden stehen.
+    addMesh(buildMotorcycleGeometry(), this.motoGroup, -0.46);
+    // Flugzeuge: Fahrwerksräder auf die Fahrwerkshöhe des Physik-Chassis bringen.
+    addMesh(buildCessnaGeometry(), this.cessnaGroup, 1.11);
+    addMesh(buildJetGeometry(), this.jetGroup, 1.56);
+    // Boote: Ursprung liegt auf der Wasserlinie.
+    for (const style of ['sailboat', 'motorboat', 'yacht-s', 'yacht-l'] as const) {
+      const mesh = new THREE.Mesh(buildBoatGeometry(style), hullMat);
+      mesh.castShadow = true;
+      this.boatGroups[style].add(mesh);
+    }
+    // Frachter: Ursprung auf der Wasserlinie.
+    const freighter = new THREE.Mesh(buildFreighterGeometry(), hullMat);
+    freighter.castShadow = true;
+    this.freighterGroup.add(freighter);
   }
 
   /** Zusatzteile für die Werkstatt: Spoiler und Breitbau-Karosserie. */
@@ -320,12 +374,24 @@ export class VehicleModel {
 
   // ------------------------------------------------------------ Typwahl
 
-  /** Wählt das sichtbare Modell passend zum Fahrzeugtyp. */
-  setKind(kind: VehicleModelKind): void {
+  /** Wählt das sichtbare Modell passend zum Fahrzeugtyp (und bei Booten zur Bootsklasse). */
+  setKind(kind: VehicleModelKind, boat?: BoatClass): void {
     this.kind = kind;
+    if (boat) this.boatStyle = boat;
     this.carGroup.visible = kind === 'car' || kind === 'aircar';
     this.heliGroup.visible = kind === 'heli';
     this.planeGroup.visible = kind === 'plane';
+    this.motoGroup.visible = kind === 'moto';
+    this.cessnaGroup.visible = kind === 'cessna';
+    this.jetGroup.visible = kind === 'jet';
+    for (const style of ['sailboat', 'motorboat', 'yacht-s', 'yacht-l'] as const) {
+      this.boatGroups[style].visible = kind === 'boat' && this.boatStyle === style;
+    }
+    this.freighterGroup.visible = kind === 'freighter';
+  }
+
+  getBoatStyle(): BoatClass {
+    return this.boatStyle;
   }
 
   getKind(): VehicleModelKind {
@@ -394,7 +460,7 @@ export class VehicleModel {
     this.group.position.set(state.x, state.y, state.z);
     this.group.quaternion.set(state.qx, state.qy, state.qz, state.qw);
 
-    const groundKind = this.kind === 'car' || this.kind === 'aircar';
+    const groundKind = this.kind === 'car' || this.kind === 'aircar' || this.kind === 'moto';
 
     // Raddrehung aus Vorwärtsgeschwindigkeit (im Flug langsam auslaufend).
     if (groundKind) {
