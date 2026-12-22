@@ -69,6 +69,8 @@ export class Player {
   speedMultiplier = 1;
   /** Sprung-Faktor durch Club-Getränke. */
   jumpMultiplier = 1;
+  /** Seitliches Ausweichen der Schritte (betrunken: 0 = aus, 0.4 = Schwanken). */
+  drunkDrift = 0;
   health = 100;
   maxHealth = 100;
 
@@ -258,6 +260,12 @@ export class Player {
     const rz = -Math.sin(cameraYaw);
     let wx = fx * input.moveZ + rx * input.moveX;
     let wz = fz * input.moveZ + rz * input.moveX;
+    if (this.drunkDrift > 0 && (Math.abs(wx) > 1e-4 || Math.abs(wz) > 1e-4)) {
+      // Betrunken: der Schritt weicht seitlich aus (Schwanken).
+      const weave = Math.sin(this.elapsed * 2.6) * this.drunkDrift;
+      wx += rx * weave;
+      wz += rz * weave;
+    }
     const wl = Math.hypot(wx, wz);
     if (wl > 1) {
       wx /= wl;

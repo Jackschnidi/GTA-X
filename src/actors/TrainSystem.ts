@@ -228,7 +228,7 @@ export class TrainSystem {
       for (const car of train.cars) {
         if (!car.mesh.visible) continue;
         const d = Math.hypot(car.mesh.position.x - x, car.mesh.position.z - z);
-        if (d < 4.4) {
+        if (d < 3.5) {
           train.stunUntil = now + 2500;
           return speedAbs + TRAIN_SPEED * 0.6;
         }

@@ -6,7 +6,7 @@
 import * as THREE from 'three/webgpu';
 import type { BoxCollider } from '../world/TestTerrain';
 import { SHOPS } from '../world/cityLayout';
-import { CAR_COLORS, DEFAULT_CAR_CUSTOMIZATION, VehicleModel, type CarCustomization } from '../vehicle/VehicleModel';
+import { CAR_COLORS, DEFAULT_CAR_CUSTOMIZATION, VehicleModel, type CarCustomization, type LowriderJump } from '../vehicle/VehicleModel';
 
 export const WORKSHOP = {
   origin: { x: 200, y: 300, z: 0 },
@@ -21,6 +21,7 @@ export interface WorkshopCallbacks {
   teleport(x: number, z: number, y?: number): void;
   onInsideChange(inside: boolean): void;
   applyCustomization(c: CarCustomization): void;
+  lowriderJump(mode: LowriderJump): void;
 }
 
 interface WorkshopSave {
@@ -28,6 +29,7 @@ interface WorkshopSave {
   colors: number[];
   spoilers: number[];
   kitOwned: boolean;
+  lowriderOwned: boolean;
 }
 
 const SAVE_KEY = 'eldorado-workshop';
@@ -35,6 +37,10 @@ const COLOR_PRICE = 60;
 const SPOILER_PRICE: Record<number, number> = { 1: 140, 2: 260 };
 const SPOILER_NAME: Record<number, string> = { 0: 'Serie', 1: 'Dezent', 2: 'GT-Flügel' };
 const KIT_PRICE = 320;
+const LOWRIDER_PRICE = 450;
+const RIDE_MIN = -0.22;
+const RIDE_MAX = 0.1;
+const RIDE_STEP = 0.04;
 const ENGINE_PRICE: Record<number, number> = { 1: 180, 2: 220, 3: 280 };
 const TURBO_PRICE: Record<number, number> = { 1: 200, 2: 240, 3: 300 };
 
@@ -87,8 +93,9 @@ export class WorkshopSystem {
   private prompt = '';
   private turntable: THREE.Mesh | null = null;
   private lamp: THREE.PointLight | null = null;
+  private preview: VehicleModel | null = null;
 
-  private save: WorkshopSave = { c: { ...DEFAULT_CAR_CUSTOMIZATION }, colors: [DEFAULT_CAR_CUSTOMIZATION.color], spoilers: [0], kitOwned: false };
+  private save: WorkshopSave = { c: { ...DEFAULT_CAR_CUSTOMIZATION }, colors: [DEFAULT_CAR_CUSTOMIZATION.color], spoilers: [0], kitOwned: false, lowriderOwned: false };
 
   private readonly panel: HTMLDivElement;
   private readonly panelMoney: HTMLDivElement;
@@ -174,6 +181,8 @@ export class WorkshopSystem {
       if (Array.isArray(d.colors) && d.colors.length > 0) this.save.colors = d.colors;
       if (Array.isArray(d.spoilers) && d.spoilers.length > 0) this.save.spoilers = d.spoilers;
       if (typeof d.kitOwned === 'boolean') this.save.kitOwned = d.kitOwned;
+      if (typeof d.lowriderOwned === 'boolean') this.save.lowriderOwned = d.lowriderOwned;
+      if (this.save.lowriderOwned) this.save.c.lowrider = true;
     } catch {
       // Speichern optional
     }
@@ -275,6 +284,7 @@ export class WorkshopSystem {
     preview.group.rotation.y = Math.PI * 0.72;
     preview.applyCustomization(this.save.c);
     grp.add(preview.group);
+    this.preview = preview;
 
     // Drehteller-Markierung.
     const tt = new THREE.Mesh(
@@ -455,6 +465,45 @@ export class WorkshopSystem {
     kitRow.appendChild(kb);
     this.panelList.appendChild(secKit);
 
+    // Lowrider (Höhe verstellen + springen lassen)
+    const secLr = this.section('Lowrider');
+    const lrWrap = secLr;
+    const lrRow = secLr.lastElementChild as HTMLDivElement;
+    if (!this.save.lowriderOwned) {
+      const lb = this.chip(`Lowrider-Hydraulik · ${LOWRIDER_PRICE}`, false, false, () => this.buyLowrider());
+      lb.id = 'ws-lowrider';
+      lrRow.appendChild(lb);
+    } else {
+      // Höhe verstellen.
+      const down = this.chip('Tiefer', false, false, () => this.changeRideHeight(-RIDE_STEP));
+      down.id = 'ws-height-down';
+      const val = document.createElement('span');
+      val.id = 'ws-height-val';
+      val.textContent = `Höhe ${c.rideHeight >= 0 ? '+' : ''}${c.rideHeight.toFixed(2)} m`;
+      val.style.cssText = 'flex:1 1 auto;text-align:center;font:700 12px "Segoe UI",Arial,sans-serif;color:#ffd23f;line-height:32px;white-space:nowrap';
+      const up = this.chip('Höher', false, false, () => this.changeRideHeight(RIDE_STEP));
+      up.id = 'ws-height-up';
+      lrRow.append(down, val, up);
+      // Sprung-Richtungen.
+      const jumpRow = document.createElement('div');
+      jumpRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px';
+      const jumps: Array<[LowriderJump, string]> = [
+        ['front', 'Vorne'], ['back', 'Hinten'], ['left', 'Links'], ['right', 'Rechts'], ['all', 'Überall'],
+      ];
+      for (const [mode, label] of jumps) {
+        const jb = this.chip(`Springen: ${label}`, false, false, () => this.jumpLowrider(mode));
+        jb.id = `ws-jump-${mode}`;
+        jb.style.minWidth = '96px';
+        jumpRow.appendChild(jb);
+      }
+      lrWrap.appendChild(jumpRow);
+      const hint = document.createElement('div');
+      hint.textContent = 'Höhe verstellt den Stand; Springen lässt das Vorschau-Auto hüpfen.';
+      hint.style.cssText = 'margin-top:5px;font-size:11px;color:#9fb3c6';
+      lrWrap.appendChild(hint);
+    }
+    this.panelList.appendChild(lrWrap);
+
     // Motor
     const secEngine = this.section('Motor');
     const engRow = secEngine.lastElementChild as HTMLDivElement;
@@ -496,6 +545,7 @@ export class WorkshopSystem {
 
   private applied(msg: string): void {
     this.cb.applyCustomization(this.customization());
+    this.preview?.applyCustomization(this.customization());
     this.persist();
     this.setMsg(msg);
     this.render();
@@ -533,6 +583,28 @@ export class WorkshopSystem {
     this.applied(`Breitbau-Karosserie eingebaut für ${KIT_PRICE} CHF`);
   }
 
+  private buyLowrider(): void {
+    if (this.save.lowriderOwned) return;
+    if (!this.pay(LOWRIDER_PRICE)) return;
+    this.save.lowriderOwned = true;
+    this.save.c.lowrider = true;
+    this.save.c.rideHeight = -0.04;
+    this.preview?.applyCustomization(this.customization());
+    this.applied(`Lowrider-Hydraulik eingebaut für ${LOWRIDER_PRICE} CHF`);
+  }
+
+  private changeRideHeight(delta: number): void {
+    if (!this.save.lowriderOwned) return;
+    this.save.c.rideHeight = Math.max(RIDE_MIN, Math.min(RIDE_MAX, +(this.save.c.rideHeight + delta).toFixed(2)));
+    this.applied(`Höhe: ${this.save.c.rideHeight >= 0 ? '+' : ''}${this.save.c.rideHeight.toFixed(2)} m`);
+  }
+
+  private jumpLowrider(mode: LowriderJump): void {
+    if (!this.save.lowriderOwned) return;
+    this.preview?.lowriderJump(mode);
+    this.cb.lowriderJump(mode);
+  }
+
   private buyEngine(n: number): void {
     if (n !== this.save.c.engine + 1) return;
     const price = ENGINE_PRICE[n] ?? 0;
@@ -556,6 +628,7 @@ export class WorkshopSystem {
     if (this.group && this.group.visible) {
       if (this.turntable) this.turntable.rotation.z += dt * 0.4;
       if (this.lamp) this.lamp.intensity = 40 + Math.sin(nowMs * 0.003) * 4;
+      this.preview?.updateLowrider(dt);
     }
     if (!this.inside) {
       this.prompt = Math.hypot(px - this.entrance.x, pz - this.entrance.z) < 4.2

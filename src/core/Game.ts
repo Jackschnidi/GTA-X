@@ -250,6 +250,7 @@ export class Game {
       teleport: (x, z, y) => this.teleportInternal(x, z, y),
       onInsideChange: (inside) => this.setInterior(inside ? 'workshop' : 'none'),
       applyCustomization: (c) => this.vehicle?.applyCustomization(c),
+      lowriderJump: (mode) => this.vehicle?.lowriderJump(mode),
     });
     this.workshop.setTerrainBoxes(this.terrain.boxes);
     this.vehicle.applyCustomization(this.workshop.customization());
@@ -536,7 +537,7 @@ export class Game {
         const vd3 = vehicle.debug();
         // Beim Aufprall bremst die Physik sofort ab – darum die letzte Geschwindigkeit mitnehmen.
         const impactSpeed = Math.max(vd3.speedAbs, this.prevVehicleSpeed);
-        const buildingImpact = this.buildingImpact(vd3.x, vd3.y, vd3.z, vd3.model, impactSpeed);
+        const buildingImpact = this.buildingImpact(vd3.x, vd3.y, vd3.z, vd3.yaw, vd3.model, impactSpeed);
         if (buildingImpact !== null) {
           // Flugzeug: Zusammenstoss mit einem Gebäude = immer Explosion.
           this.applyVehicleImpact(buildingImpact, timeMs, vd3.model === 'plane');
@@ -563,8 +564,11 @@ export class Game {
     if (!inInterior) this.trains?.update(dt, timeMs);
     if (shops) {
       this.shopPrompt = driving || inInterior ? '' : shops.update(dt, timeMs, this.player.position);
-      this.player.speedMultiplier = Math.min(1.3, shops.speedFactor(timeMs) * (this.club?.speedFactor(timeMs) ?? 1));
+      const drunk = this.club?.drunkState(timeMs) ?? { type: 'none' as const, remaining: 0 };
+      const drunkSpeed = drunk.type === 'spin' ? 0.8 : 1;
+      this.player.speedMultiplier = Math.min(1.3, shops.speedFactor(timeMs) * (this.club?.speedFactor(timeMs) ?? 1) * drunkSpeed);
       this.player.jumpMultiplier = this.club?.jumpFactor(timeMs) ?? 1;
+      this.player.drunkDrift = drunk.type === 'weave' ? 0.42 : 0;
       this.player.setGunVisible(!this.club?.isInside && !wsBlock && shops.weaponColor() !== 0);
     }
     const firePressed = input.consumeFire();
@@ -604,6 +608,7 @@ export class Game {
 
     const focus = driving ? vehicle.getCameraFocus(this.focusVec) : this.player.position;
     this.camCtl.update(dt, focus);
+    this.applyDrunkCamera(timeMs);
     sky.update(this.camera.position, focus);
     this.updateMinimap();
 
@@ -685,6 +690,31 @@ export class Game {
       wantedSeen: this.police?.isSeen ?? false,
       prompt,
     });
+  }
+
+  /** Alkohol-Effekte auf der Kamera: Schwanken (Kippen) bzw. Drehschwindel (Kippen + Sichtfeld-Pulsieren). */
+  private applyDrunkCamera(timeMs: number): void {
+    const drunk = this.club?.drunkState(timeMs) ?? { type: 'none' as const, remaining: 0 };
+    const baseFov = 62;
+    if (drunk.type === 'weave') {
+      const t = timeMs / 1000;
+      this.camera.rotateZ(Math.sin(t * 1.7) * 0.1 + Math.sin(t * 3.4) * 0.03);
+      if (this.camera.fov !== baseFov) {
+        this.camera.fov = baseFov;
+        this.camera.updateProjectionMatrix();
+      }
+    } else if (drunk.type === 'spin') {
+      const t = timeMs / 1000;
+      this.camera.rotateZ(Math.sin(t * 3.1) * 0.2);
+      const fov = baseFov + Math.sin(t * 5.5) * 7;
+      if (Math.abs(this.camera.fov - fov) > 0.01) {
+        this.camera.fov = fov;
+        this.camera.updateProjectionMatrix();
+      }
+    } else if (this.camera.fov !== baseFov) {
+      this.camera.fov = baseFov;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   /** Mini-Karte mit korrektem Standort und Blickrichtung aktualisieren. */
@@ -814,13 +844,55 @@ export class Game {
     this.setAction(`Belohnung: +${total} CHF`, timeMs + 2200);
   }
 
-  /** Prüft, ob das Fahrzeug in einem Gebäude steckt; gibt die Aufprallstärke zurück. */
-  private buildingImpact(x: number, y: number, z: number, model: string, speedAbs: number): number | null {
-    const r = model === 'plane' ? 7.5 : model === 'heli' ? 3.2 : 2.5;
-    const cy = model === 'plane' ? y + 2.0 : model === 'heli' ? y + 0.8 : y;
+  /**
+   * Prüft, ob das Fahrzeug in einem Gebäude steckt; gibt die Aufprallstärke zurück.
+   * Auto/Flugauto nutzen die echte Modellgrösse (Breite 1,72 m, Länge 4,3 m) als
+   * gerichtete Box (OBB) statt eines zu grossen Kreises.
+   */
+  private buildingImpact(x: number, y: number, z: number, yaw: number, model: string, speedAbs: number): number | null {
+    const isCar = model === 'car' || model === 'aircar';
+    if (isCar) {
+      const halfW = 0.86; // halbe Modellbreite
+      const halfL = 2.16; // halbe Modelllänge
+      const yLow = y - 0.42;
+      const yHigh = y + 0.78;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const rx = Math.cos(yaw);
+      const rz = -Math.sin(yaw);
+      const reach = Math.hypot(halfW, halfL);
+      for (const c of this.buildingColliders) {
+        if (x < c.minX - reach || x > c.maxX + reach || z < c.minZ - reach || z > c.maxZ + reach) continue;
+        if (yHigh < c.bottom || yLow > c.top) continue;
+        // Separating-Axis-Test: Weltachsen + Fahrzeugachsen.
+        const bx = (c.minX + c.maxX) / 2;
+        const bz = (c.minZ + c.maxZ) / 2;
+        const bhx = (c.maxX - c.minX) / 2;
+        const bhz = (c.maxZ - c.minZ) / 2;
+        const dx = bx - x;
+        const dz = bz - z;
+        let separated = false;
+        const axes: Array<[number, number]> = [[fx, fz], [rx, rz], [1, 0], [0, 1]];
+        for (const [ax, az] of axes) {
+          const dist = Math.abs(dx * ax + dz * az);
+          const carR = halfL * Math.abs(fx * ax + fz * az) + halfW * Math.abs(rx * ax + rz * az);
+          const boxR = bhx * Math.abs(ax) + bhz * Math.abs(az);
+          if (dist > carR + boxR) {
+            separated = true;
+            break;
+          }
+        }
+        if (separated) continue;
+        if (speedAbs < 5) continue;
+        return speedAbs + 10;
+      }
+      return null;
+    }
+    const r = model === 'plane' ? 6.5 : 2.6;
+    const cy = model === 'plane' ? y + 2.0 : y + 0.8;
     for (const c of this.buildingColliders) {
       if (x < c.minX - r || x > c.maxX + r || z < c.minZ - r || z > c.maxZ + r) continue;
-      if (cy < c.bottom - 1.0 || cy > c.top + 1.0) continue;
+      if (cy < c.bottom - 0.5 || cy > c.top + 0.8) continue;
       if (speedAbs < 5 && model !== 'plane') continue;
       return speedAbs + 10;
     }
@@ -1006,6 +1078,21 @@ export class Game {
 
   workshopDebug(): WorkshopDebugInfo | null {
     return this.workshop?.debug() ?? null;
+  }
+
+  /** Test-API: stellt die Spielfigur an die Bar und öffnet das Bar-Panel. */
+  clubOpenBarFromApi(): boolean {
+    if (!this.club?.isInside) return false;
+    this.teleportInternal(13.6, -2, 300.1);
+    return this.club.openBarForTest();
+  }
+
+  clubBuyDrinkFromApi(id: string): boolean {
+    return this.club?.buyDrinkById(id) ?? false;
+  }
+
+  addMoneyFromApi(amount: number): void {
+    this.shops?.addMoney(amount);
   }
 
   /** Test-API: stellt die Spielfigur in der Werkstatt an die Werkbank und öffnet das Panel. */

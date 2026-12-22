@@ -361,10 +361,15 @@ export class VehicleSystem {
     this.client.setTuning(power);
   }
 
-  /** Werkstatt: Optik (Farbe, Spoiler, Karosserie) und Leistung (Motor/Turbo) anwenden. */
+  /** Werkstatt: Optik (Farbe, Spoiler, Karosserie, Lowrider) und Leistung (Motor/Turbo) anwenden. */
   applyCustomization(c: import('./VehicleModel').CarCustomization): void {
     this.model.applyCustomization(c);
-    this.client.setTuning(1 + c.engine * 0.08 + c.turbo * 0.07);
+    this.client.setTuning(1 + c.engine * 0.08 + c.turbo * 0.07 + (c.lowrider ? 0.04 : 0));
+  }
+
+  /** Lowrider-Hydraulik auslösen (vorne, hinten, links, rechts oder überall). */
+  lowriderJump(mode: import('./VehicleModel').LowriderJump): void {
+    this.model.lowriderJump(mode);
   }
 
   /** Schaden am Fahrzeug. Gibt true zurück, wenn es explodiert (Gesundheit 0). */

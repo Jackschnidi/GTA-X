@@ -262,3 +262,6 @@ Messung: `window.__eldorado.sample(sekunden)` misst FPS (Durchschnitt, 1-%-Low),
 - [x] Polizei: tiefere Trefferchance (max. 42 %, im Fahrzeug nur 30 % davon) und keine Treffer durch Gebäude (Sichtlinien-Test).
 - [x] Steuerungs-Panel nur im Menü sichtbar; Mini-Karte unten rechts (Strassenraster, Flughafen, Tankstellen, Tuning, Waffen, Mode, Kiosk, Club, Spielerpfeil).
 - [x] Mini-Karte: Gebäude als farbige Rechtecke, Park-/Platz-Flächen, Flughafen, Tankstellen/Läden/Club, Standortpfeil mit Blickrichtung, Koordinaten und Innenraum-Hinweis (Club/Werkstatt).
+- [x] Bar: zwei Alkoholsorten (Blaubeer-Wodka 18 CHF, Feuer-Rum 20 CHF), je 60 s unterschiedlicher Betrunken-Effekt: Schwanken (Schritt weicht seitlich aus, Kamera kippt) bzw. Drehschwindel (Kamera kippt stärker, Sichtfeld pulsiert, Tempo −20 %).
+- [x] Auto-Hitbox an das Modell angepasst: Gebäude-Kollision als gerichtete Box (1,72 × 4,3 m, Höhe 0,42–0,78 m), Verkehrs-/Zug-Radien kleiner.
+- [x] Lowrider-Upgrade in der Werkstatt (450 CHF): Höhe verstellen (−0.22 bis +0.10 m) und Vorne/Hinten/Links/Rechts/Überall springen lassen (Feder-Dämpfer am Vorschau- und Spielerauto, Neon-Unterboden).

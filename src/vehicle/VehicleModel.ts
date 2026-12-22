@@ -17,7 +17,11 @@ export interface CarCustomization {
   bodyKit: boolean; // Breitbau-Karosserie
   engine: number; // Motorstufe 0..3
   turbo: number; // Turbostufe 0..3
+  lowrider: boolean; // Hydraulik-Fahrwerk eingebaut
+  rideHeight: number; // Höhe der Karosserie in Metern (negativ = tiefer)
 }
+
+export type LowriderJump = 'front' | 'back' | 'left' | 'right' | 'all';
 
 export const CAR_COLORS: ReadonlyArray<{ name: string; color: number }> = [
   { name: 'Perlweiss', color: 0xe9eef3 },
@@ -31,7 +35,7 @@ export const CAR_COLORS: ReadonlyArray<{ name: string; color: number }> = [
 ];
 
 export const DEFAULT_CAR_CUSTOMIZATION: CarCustomization = {
-  color: 0xe9eef3, spoiler: 0, bodyKit: false, engine: 0, turbo: 0,
+  color: 0xe9eef3, spoiler: 0, bodyKit: false, engine: 0, turbo: 0, lowrider: false, rideHeight: 0,
 };
 
 // Höhe des Modell-Ursprungs über dem Chassis-Mittelpunkt, damit die geparkten
@@ -65,6 +69,11 @@ export class VehicleModel {
   private spoilerLow: THREE.Group | null = null;
   private spoilerHigh: THREE.Group | null = null;
   private bodyKitGroup: THREE.Group | null = null;
+  private lowriderGroup: THREE.Group | null = null;
+  private rideHeight = 0;
+  private lowrider = false;
+  private readonly lrCorner = { fl: 0, fr: 0, rl: 0, rr: 0 };
+  private readonly lrVel = { fl: 0, fr: 0, rl: 0, rr: 0 };
   private wheelSpin = 0;
   private rotorAngle = 0;
   private glow = 0;
@@ -178,6 +187,17 @@ export class VehicleModel {
     kit.visible = false;
     g.add(kit);
     this.bodyKitGroup = kit;
+    // Lowrider-Hydraulik: vier Zylinder an den Rädern und Neon-Unterboden.
+    const lr = new THREE.Group();
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xd8dee6, roughness: 0.2, metalness: 0.9 });
+    const neon = new THREE.MeshBasicMaterial({ color: 0xff3fd0, toneMapped: false });
+    for (const [wx, wz] of [[-0.78, 1.3], [0.78, 1.3], [-0.78, -1.3], [0.78, -1.3]] as Array<[number, number]>) {
+      add(new THREE.CylinderGeometry(0.055, 0.055, 0.28, 8), chrome, wx, 0.34, wz, lr);
+    }
+    add(new THREE.BoxGeometry(1.5, 0.04, 3.4), neon, 0, -0.36, 0, lr);
+    lr.visible = false;
+    g.add(lr);
+    this.lowriderGroup = lr;
   }
 
   // ------------------------------------------------------------ Auto / Flugauto
@@ -312,13 +332,61 @@ export class VehicleModel {
     return this.kind;
   }
 
-  /** Werkstatt: Farbe, Spoiler und Karosserie anwenden. */
+  /** Werkstatt: Farbe, Spoiler, Karosserie und Lowrider anwenden. */
   applyCustomization(c: CarCustomization): void {
     this.pearlMat.color.setHex(c.color);
     if (this.baseWing) this.baseWing.visible = c.spoiler === 0;
     if (this.spoilerLow) this.spoilerLow.visible = c.spoiler === 1;
     if (this.spoilerHigh) this.spoilerHigh.visible = c.spoiler === 2;
     if (this.bodyKitGroup) this.bodyKitGroup.visible = c.bodyKit;
+    this.lowrider = c.lowrider;
+    this.rideHeight = c.lowrider ? c.rideHeight : 0;
+    if (this.lowriderGroup) this.lowriderGroup.visible = c.lowrider;
+    if (!c.lowrider) {
+      for (const k of ['fl', 'fr', 'rl', 'rr'] as const) {
+        this.lrCorner[k] = 0;
+        this.lrVel[k] = 0;
+      }
+      this.carGroup.position.y = 0;
+      this.carGroup.rotation.set(0, 0, 0);
+    }
+  }
+
+  /** Lowrider: Vorne, hinten, links, rechts oder überall springen lassen. */
+  lowriderJump(mode: LowriderJump): void {
+    if (!this.lowrider) return;
+    const kick = (k: 'fl' | 'fr' | 'rl' | 'rr'): void => {
+      this.lrVel[k] = Math.min(5.2, this.lrVel[k] + 3.1);
+    };
+    if (mode === 'front' || mode === 'all') { kick('fl'); kick('fr'); }
+    if (mode === 'back' || mode === 'all') { kick('rl'); kick('rr'); }
+    if (mode === 'left' || mode === 'all') { kick('fl'); kick('rl'); }
+    if (mode === 'right' || mode === 'all') { kick('fr'); kick('rr'); }
+  }
+
+  /** Feder-Dämpfer der Hydraulik rechnen und die Karosserie neigen/heben. */
+  updateLowrider(dt: number): void {
+    if (!this.lowrider) return;
+    const k = 130;
+    const d = 6.5;
+    const step = Math.min(dt, 0.05);
+    for (const key of ['fl', 'fr', 'rl', 'rr'] as const) {
+      const a = -k * this.lrCorner[key] - d * this.lrVel[key];
+      this.lrVel[key] += a * step;
+      this.lrCorner[key] += this.lrVel[key] * step;
+      if (this.lrCorner[key] < -0.1) { this.lrCorner[key] = -0.1; this.lrVel[key] = 0; }
+      if (this.lrCorner[key] > 0.6) { this.lrCorner[key] = 0.6; this.lrVel[key] = 0; }
+    }
+    const c = this.lrCorner;
+    const avg = (c.fl + c.fr + c.rl + c.rr) / 4;
+    const front = (c.fl + c.fr) / 2;
+    const rear = (c.rl + c.rr) / 2;
+    const right = (c.fr + c.rr) / 2;
+    const left = (c.fl + c.rl) / 2;
+    this.carGroup.position.y = this.rideHeight + avg;
+    // +Z ist vorne: Nase hoch = negative Drehung um X; rechte Seite hoch = positive Drehung um Z.
+    this.carGroup.rotation.x = Math.max(-0.3, Math.min(0.3, -(front - rear) / 2.6));
+    this.carGroup.rotation.z = Math.max(-0.3, Math.min(0.3, (right - left) / 1.8));
   }
 
   /** Setzt Position, Räder/Rotoren und Düsen aus dem Physikzustand. */
@@ -356,5 +424,8 @@ export class VehicleModel {
     const targetFlame = state.mode === 'flight' ? 0.25 + state.thrust * 1.15 : 0.12;
     this.flameScale += (targetFlame - this.flameScale) * (1 - Math.exp(-dt * 8));
     for (const f of this.flames) f.scale.set(1, 1, this.flameScale);
+
+    // Lowrider-Hydraulik (Höhe und Sprungbewegung der Karosserie).
+    this.updateLowrider(dt);
   }
 }

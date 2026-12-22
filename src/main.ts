@@ -46,6 +46,9 @@ const api = {
   customization: (): CarCustomization | null => game.workshopDebug()?.customization ?? null,
   setOutfit: (id: string): void => game.setOutfitFromApi(id),
   workshopOpenPanel: (): boolean => game.workshopOpenPanelFromApi(),
+  clubOpenBar: (): boolean => game.clubOpenBarFromApi(),
+  clubBuyDrink: (id: string): boolean => game.clubBuyDrinkFromApi(id),
+  addMoney: (amount: number): void => game.addMoneyFromApi(amount),
 };
 
 declare global {

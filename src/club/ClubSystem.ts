@@ -215,7 +215,11 @@ const DRINKS = [
   { id: 'slush', name: 'Frucht-Slush', price: 12, desc: 'Sprint +35 % für 30 s', buff: 'sprint' as const, factor: 1.35, ms: 30000 },
   { id: 'limo', name: 'Limo-Wolke', price: 10, desc: 'Sprunghöhe +30 % für 30 s', buff: 'jump' as const, factor: 1.3, ms: 30000 },
   { id: 'energie', name: 'Energie-Konsole', price: 15, desc: 'Sprint +25 % für 25 s', buff: 'sprint' as const, factor: 1.25, ms: 25000 },
+  { id: 'wodka', name: 'Blaubeer-Wodka (Alkohol)', price: 18, desc: '60 s Schwanken: der Schritt weicht aus, die Kamera kippt', buff: 'weave' as const, factor: 1, ms: 60000 },
+  { id: 'rum', name: 'Feuer-Rum (Alkohol)', price: 20, desc: '60 s Drehschwindel: die Sicht schwankt, Tempo −20 %', buff: 'spin' as const, factor: 0.8, ms: 60000 },
 ];
+
+export type DrunkType = 'none' | 'weave' | 'spin';
 
 const DANCE_KEYS = ['KeyA', 'KeyS', 'KeyD'];
 const DANCE_KEY_LABEL: Record<string, string> = { KeyA: '◀ A', KeyS: '▼ S', KeyD: '▶ D' };
@@ -247,6 +251,7 @@ export class ClubSystem {
   // Buffs
   private sprintUntil = 0; private sprintFactor = 1;
   private jumpUntil = 0; private jumpBuffFactor = 1;
+  private drunkUntil = 0; private drunkType: DrunkType = 'none';
 
   // Tanz-Minispiel
   private dance = {
@@ -999,6 +1004,12 @@ export class ClubSystem {
     return nowMs < this.jumpUntil ? this.jumpBuffFactor : 1;
   }
 
+  /** Alkohol-Effekt aus der Bar (1 Minute): 'weave' = Schwanken, 'spin' = Drehschwindel. */
+  drunkState(nowMs: number): { type: DrunkType; remaining: number } {
+    if (nowMs >= this.drunkUntil) return { type: 'none', remaining: 0 };
+    return { type: this.drunkType, remaining: (this.drunkUntil - nowMs) / 1000 };
+  }
+
   private say(text: string): void {
     this.msg = text;
     this.msgUntil = performance.now() + 3200;
@@ -1154,6 +1165,22 @@ export class ClubSystem {
     this.scheduleSave();
   }
 
+  /** Test-API: Bar-Panel öffnen. */
+  openBarForTest(): boolean {
+    if (!this.inside) return false;
+    this.openBarPanel();
+    return true;
+  }
+
+  /** Test-API: Getränk direkt kaufen (nur im Club). */
+  buyDrinkById(id: string): boolean {
+    if (!this.inside) return false;
+    const d = DRINKS.find((x) => x.id === id);
+    if (!d) return false;
+    this.buyDrink(d);
+    return true;
+  }
+
   private openBarPanel(): void {
     this.panelMode = 'bar';
     this.panelEl.style.display = 'block';
@@ -1180,6 +1207,7 @@ export class ClubSystem {
       left.append(nm, ds);
       const btn = document.createElement('button');
       btn.type = 'button';
+      btn.id = `club-drink-${d.id}`;
       btn.textContent = `CHF ${d.price}`;
       btn.style.cssText =
         'flex:0 0 auto;min-width:82px;padding:7px 10px;border-radius:8px;border:1px solid rgba(57,230,255,0.5);background:rgba(57,230,255,0.14);' +
@@ -1206,9 +1234,13 @@ export class ClubSystem {
     if (d.buff === 'sprint') {
       this.sprintFactor = d.factor;
       this.sprintUntil = until;
-    } else {
+    } else if (d.buff === 'jump') {
       this.jumpBuffFactor = d.factor;
       this.jumpUntil = until;
+    } else {
+      // Alkohol: 60 Sekunden Betrunken-Effekt (überschreibt den vorherigen).
+      this.drunkType = d.buff;
+      this.drunkUntil = until;
     }
     this.addRep(1);
     this.panelMsg.style.color = '#39e6ff';
@@ -1577,6 +1609,10 @@ export class ClubSystem {
     let buffs = '';
     if (nowMs < this.sprintUntil) buffs += ' · Sprint-Buff';
     if (nowMs < this.jumpUntil) buffs += ' · Sprung-Buff';
+    if (nowMs < this.drunkUntil) {
+      const left = Math.ceil((this.drunkUntil - nowMs) / 1000);
+      buffs += this.drunkType === 'weave' ? ` · Betrunken: Schwanken (${left} s)` : ` · Betrunken: Drehschwindel (${left} s)`;
+    }
     this.statusEl.innerHTML =
       `<b style="color:#ff7ae6">Vanilla Unicorn</b>${this.inside ? ' · innen' : ''} · Ruf: <b>${this.rep}</b>${buffs}<br>` +
       `<span style="color:#c9b8e6">${questText}</span>`;

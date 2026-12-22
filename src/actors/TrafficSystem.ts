@@ -759,14 +759,14 @@ export class TrafficSystem {
     };
     // Bodenautos: nur wenn das Spielerfahrzeug tief genug ist.
     if (y < 4.5) {
-      for (const c of this.cars) check('car', c, c.x, 0.8, c.z, 3.1);
+      for (const c of this.cars) check('car', c, c.x, 0.8, c.z, 2.45);
     }
     // Luftfahrzeuge: Kollision in der Luft.
-    for (const c of this.airCars) check('aircar', c, c.x, c.y, c.z, 3.4);
-    for (const h of this.helis) check('heli', h, h.x, h.y, h.z, 4.0);
-    for (const p of this.planes) check('plane', p, p.x, p.y, p.z, 7.5);
+    for (const c of this.airCars) check('aircar', c, c.x, c.y, c.z, 2.7);
+    for (const h of this.helis) check('heli', h, h.x, h.y, h.z, 3.3);
+    for (const p of this.planes) check('plane', p, p.x, p.y, p.z, 6.2);
     // Geparkte Helikopter/Flugzeuge am Flughafen.
-    for (const p of this.parked) check(p.kind, p, p.x, p.y, p.z, p.kind === 'heli' ? 4.0 : 7.5);
+    for (const p of this.parked) check(p.kind, p, p.x, p.y, p.z, p.kind === 'heli' ? 3.3 : 6.2);
     return best;
   }
 
