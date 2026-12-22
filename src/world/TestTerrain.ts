@@ -406,6 +406,7 @@ export class TestTerrain {
   /** Schiebt die Spielfigur horizontal aus Gebäuden, Wahrzeichen und Kiosken heraus. */
   resolveHorizontal(pos: THREE.Vector3, radius: number, bodyHeight: number, stepHeight: number): void {
     for (const b of this.boxes) {
+      if (b.top <= pos.y - 5) continue; // weit unter der Spielfigur (z. B. Stadt unter einem Innenraum-Chunk)
       if (b.top <= pos.y + stepHeight) continue; // begehbare Stufe
       if (b.bottom >= pos.y + bodyHeight) continue; // über dem Kopf
       const cx = clamp(pos.x, b.minX, b.maxX);

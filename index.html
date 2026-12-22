@@ -33,7 +33,8 @@
       <div><kbd>Linksklick</kbd> Schiessen (mit Waffe) · <kbd>Q</kbd> Schlagen (ohne Waffe) · <kbd>G</kbd> Waffe holstern · <kbd>R</kbd> Kiosk überfallen (mit Waffe)</div>
       <div class="ctrl-dim">Auto: <kbd>E</kbd> Ein-/Aussteigen · ab 80 km/h <kbd>F</kbd> Abheben · <kbd>W</kbd><kbd>S</kbd> Gas/Bremse · <kbd>A</kbd><kbd>D</kbd> Lenken · <kbd>Space</kbd> Handbremse · <kbd>Shift</kbd> Boost</div>
       <div class="ctrl-dim">Flug (Auto/Heli): <kbd>Q</kbd> hoch · <kbd>E</kbd> runter · <kbd>F</kbd> Landen (Auto) · Heli/Flugzeug: <kbd>E</kbd> Aussteigen am Boden</div>
-      <div class="ctrl-dim">Flugzeug: <kbd>W</kbd> Gas (Abheben mit Nase hoch) · <kbd>Maus</kbd> Flugrichtung · <kbd>A</kbd><kbd>D</kbd> Rolle · <kbd>Shift</kbd> Boost</div>
+      <div class="ctrl-dim">Flugzeug: <kbd>W</kbd> Gas (Abheben mit Maus hoch) · <kbd>A</kbd><kbd>D</kbd> Lenken · <kbd>Maus</kbd> Kamera (seitlich) / Steigen-Sinken · <kbd>Shift</kbd> Boost</div>
+      <div class="ctrl-dim">Flug allgemein: <kbd>A</kbd><kbd>D</kbd> lenkt das Fahrzeug, die Maus schwenkt nur die Kamera.</div>
       <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Grafikstufe</div>
     </section>
 
@@ -47,6 +48,13 @@
       <div class="stats-row"><span class="dim">Leben</span><b id="pi-health">100</b></div>
       <div class="stats-row"><span class="dim">Geld</span><b id="pi-money">250 CHF</b></div>
       <div class="stats-row"><span class="dim">Waffe</span><b id="pi-weapon">–</b></div>
+      <div class="stats-row"><span class="dim">Ruf</span><b id="pi-rep">0</b></div>
+    </section>
+
+    <!-- Mini-Karte unten rechts -->
+    <section id="minimap" class="panel" aria-label="Mini-Karte">
+      <canvas id="minimap-canvas" width="180" height="180"></canvas>
+      <div class="map-legend">B Tankstelle · T Tuning · W Waffen · C Mode · K Kiosk · A Flughafen</div>
     </section>
 
     <!-- Fahrzeug-Anzeige unten rechts -->

@@ -123,6 +123,7 @@ export class ShopSystem {
   private speedUntil = 0;
   private tuningPower = 1;
   private outfitId = 'default';
+  private weaponsLocked = false;
   private readonly robbedUntil: Record<string, number> = {};
 
   private nearId: string | null = null;
@@ -301,15 +302,30 @@ export class ShopSystem {
     return this.nearId;
   }
 
-  weaponId(): WeaponId { return this.weaponEquipped ? this.weapon : 'none'; }
+  /** Club-Hausregel: Waffen am Eingang sperren/entsperren. */
+  setWeaponsLocked(lock: boolean): void {
+    this.weaponsLocked = lock;
+  }
+
+  get isWeaponsLocked(): boolean {
+    return this.weaponsLocked;
+  }
+
+  /** Setzt den Outfit-Stand direkt (z. B. aus dem Club-Speicherstand). */
+  setOutfitId(id: string): void {
+    this.outfitId = id;
+  }
+
+  weaponId(): WeaponId { return this.weaponEquipped && !this.weaponsLocked ? this.weapon : 'none'; }
   weaponName(): string {
+    if (this.weaponsLocked && this.weapon !== 'none') return `${this.weapon === 'pistol' ? 'Plasma-Pistole' : 'Schock-Karabiner'} (gesperrt)`;
     if (this.weapon === 'pistol') return this.weaponEquipped ? 'Plasma-Pistole' : 'Plasma-Pistole (geholstert)';
     if (this.weapon === 'karabiner') return this.weaponEquipped ? 'Schock-Karabiner' : 'Schock-Karabiner (geholstert)';
     return '–';
   }
 
   weaponColor(): number {
-    if (!this.weaponEquipped) return 0;
+    if (!this.weaponEquipped || this.weaponsLocked) return 0;
     if (this.weapon === 'pistol') return 0x66e6ff;
     if (this.weapon === 'karabiner') return 0xffa030;
     return 0;
@@ -317,7 +333,7 @@ export class ShopSystem {
 
   /** Rüstet die Waffe aus oder holstert sie. */
   toggleWeapon(): boolean {
-    if (this.weapon === 'none') return false;
+    if (this.weapon === 'none' || this.weaponsLocked) return false;
     this.weaponEquipped = !this.weaponEquipped;
     return true;
   }
@@ -337,7 +353,7 @@ export class ShopSystem {
   }
 
   consumeShot(): boolean {
-    if (this.ammo <= 0) return false;
+    if (this.weaponsLocked || this.ammo <= 0) return false;
     this.ammo -= 1;
     return true;
   }
@@ -354,6 +370,18 @@ export class ShopSystem {
   /** Geld gutschreiben (z. B. für erledigte Personen). */
   addMoney(amount: number): void {
     if (amount > 0) this.money += Math.round(amount);
+  }
+
+  /** Geldstand direkt setzen (z. B. aus dem Club-Speicherstand). */
+  setMoney(value: number): void {
+    this.money = Math.max(0, Math.round(value));
+  }
+
+  /** Zieht einen Betrag ab, wenn genug Geld vorhanden ist. */
+  spend(amount: number): boolean {
+    if (amount < 0 || this.money < amount) return false;
+    this.money -= amount;
+    return true;
   }
 
   /** Kiosk in Reichweite kann jetzt überfallen werden? (Waffe in der Hand, nicht auf Cooldown) */
@@ -385,6 +413,8 @@ export class ShopSystem {
     let best: ShopDef | null = null;
     let bestD = INTERACT_RADIUS;
     for (const s of SHOPS) {
+      // Die Tuning-Werkstatt wird als begehbare Werkstatt separat behandelt.
+      if (s.kind === 'tuning') continue;
       const d = Math.hypot(player.x - s.x, player.z - s.z);
       if (d < bestD) {
         bestD = d;

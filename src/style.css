@@ -120,6 +120,13 @@ body {
   bottom: 14px;
   font-size: 12px;
   color: var(--dim);
+  display: none;
+}
+
+/* Steuerung nur im Menü (Start/Pause) sichtbar. */
+body.menu-open #controls {
+  display: block;
+  z-index: 12;
 }
 
 kbd {
@@ -316,17 +323,38 @@ kbd {
 
 #vehicle {
   right: 14px;
-  bottom: 14px;
+  bottom: 356px;
   min-width: 190px;
   font-variant-numeric: tabular-nums;
 }
 
 #wallet {
   right: 14px;
-  bottom: 126px;
-  min-width: 190px;
+  bottom: 252px;
   min-width: 190px;
   font-variant-numeric: tabular-nums;
+}
+
+#minimap {
+  right: 14px;
+  bottom: 14px;
+  padding: 8px;
+}
+
+#minimap-canvas {
+  display: block;
+  width: 180px;
+  height: 180px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+
+.map-legend {
+  width: 180px;
+  margin-top: 5px;
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--dim);
 }
 
 #vehicle[hidden] {

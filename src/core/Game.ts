@@ -23,7 +23,17 @@ import { PoliceSystem } from '../actors/PoliceSystem';
 import { ShopSystem } from '../shop/ShopSystem';
 import { WeaponSystem } from '../shop/WeaponSystem';
 import { BLOCKS, BUILDINGS, SHOPS, allColliders, type ColliderBox } from '../world/cityLayout';
+import { ClubSystem, CLUB, CLUB_EXTERIOR_COLLIDERS, type ClubDebugInfo } from '../club/ClubSystem';
+import { WorkshopSystem } from '../shop/WorkshopSystem';
+import type { CarCustomization } from '../vehicle/VehicleModel';
 import { Hud } from '../ui/Hud';
+
+export interface WorkshopDebugInfo {
+  inside: boolean;
+  panelOpen: boolean;
+  customization: CarCustomization;
+  money: number;
+}
 
 export interface GameSnapshot {
   ready: boolean;
@@ -52,6 +62,9 @@ export interface GameSnapshot {
   vehicleHealth: number;
   busted: boolean;
   elapsed: number;
+  interior: 'none' | 'club' | 'workshop';
+  club: ClubDebugInfo | null;
+  workshop: WorkshopDebugInfo | null;
 }
 
 export interface CityDebugInfo {
@@ -96,6 +109,9 @@ export class Game {
   private police: PoliceSystem | null = null;
   private shops: ShopSystem | null = null;
   private weapons: WeaponSystem | null = null;
+  private club: ClubSystem | null = null;
+  private workshop: WorkshopSystem | null = null;
+  private interior: 'none' | 'club' | 'workshop' = 'none';
   private shopPrompt = '';
   private trafficPrompt = '';
   private actionMsg = '';
@@ -158,7 +174,8 @@ export class Game {
     this.input = new Input(this.bundle.canvas);
     this.input.onLockChange = (locked) => {
       // Beim offenen Laden-Panel ist das freie Mauszeiger gewollt (kein Pause).
-      if (!locked && this.started && !this.paused && !this.shops?.isOpen) this.pause();
+      const modalOpen = (this.club?.blocksMovement ?? false) || (this.workshop?.blocksMovement ?? false);
+      if (!locked && this.started && !this.paused && !this.shops?.isOpen && !modalOpen) this.pause();
     };
 
     this.terrain = new TestTerrain(this.settings);
@@ -201,6 +218,44 @@ export class Game {
     this.buildingColliders = allColliders().filter((c) => c.top > 3);
     this.shops.onTuningChange = (power) => this.vehicle?.setTuning(power);
     this.shops.onOutfitChange = (id) => this.player.setOutfit(id);
+
+    // Nachtclub „Vanilla Unicorn“: Fassade + Aussen-Kollision; das Innere wird erst beim Betreten gebaut.
+    for (const b of CLUB_EXTERIOR_COLLIDERS) {
+      this.terrain.boxes.push({ ...b });
+      this.buildingColliders.push({ ...b });
+    }
+    this.club = new ClubSystem({
+      getMoney: () => this.shops?.wallet.money ?? 0,
+      setMoney: (v) => this.shops?.setMoney(v),
+      addMoney: (n) => this.shops?.addMoney(n),
+      spendMoney: (n) => this.shops?.spend(n) ?? false,
+      getOutfit: () => this.player.getOutfit(),
+      setOutfit: (id) => {
+        this.player.setOutfit(id);
+        this.shops?.setOutfitId(id);
+      },
+      lockWeapons: (lock) => this.shops?.setWeaponsLocked(lock),
+      damagePlayer: (dmg) => this.player.takeDamage(dmg),
+      getQuality: () => this.qualityLevel,
+      onInsideChange: (inside) => this.setInterior(inside ? 'club' : 'none'),
+      teleport: (x, z, y) => this.teleportInternal(x, z, y),
+    });
+    this.club.setTerrainBoxes(this.terrain.boxes);
+    this.club.setRampageCallback(() => {
+      this.police?.addCrime(1, CLUB.origin.x, CLUB.origin.z, performance.now());
+    });
+    this.scene.add(this.club.exteriorGroup);
+
+    // Begehbare Tuning-Werkstatt (eigener Innenraum, wird erst beim Betreten geladen).
+    this.workshop = new WorkshopSystem({
+      getMoney: () => this.shops?.wallet.money ?? 0,
+      spend: (n) => this.shops?.spend(n) ?? false,
+      teleport: (x, z, y) => this.teleportInternal(x, z, y),
+      onInsideChange: (inside) => this.setInterior(inside ? 'workshop' : 'none'),
+      applyCustomization: (c) => this.vehicle?.applyCustomization(c),
+    });
+    this.workshop.setTerrainBoxes(this.terrain.boxes);
+    this.vehicle.applyCustomization(this.workshop.customization());
 
     // Explosions-Effekt (kurzer Leuchtball).
     const exMesh = new THREE.Mesh(
@@ -354,8 +409,14 @@ export class Game {
     const look = input.consumeLook();
     const wheel = input.consumeWheel();
 
-    if (active && !shopOpen) {
-      // Im Auto schwenkt die Maus um das Auto, im Flug steuert sie die Flugrichtung.
+    const clubBlock = this.club?.blocksMovement ?? false;
+    const wsBlock = this.workshop?.blocksMovement ?? false;
+    const modal = shopOpen || clubBlock || wsBlock;
+    const inInterior = this.interior !== 'none';
+    if (modal && input.locked) input.exitPointerLock();
+
+    if (active && !modal) {
+      // Die Maus schwenkt nur die Kamera; Fahrzeuge lenken mit A/D.
       vehicle.handleLook(look.x, look.y);
       if (wheel !== 0) this.camCtl.addZoom(wheel);
       for (const code of Object.keys(HOTKEY_QUALITY)) {
@@ -366,15 +427,28 @@ export class Game {
       }
     }
 
-    // Laden öffnen/schliessen (E) – noch vor dem Einsteigen.
-    let shopInteract = false;
-    if (active && shops && !vehicle.occupied && input.wasPressed('interact') && (shopOpen || shops.nearShopId)) {
-      shops.toggle();
-      shopInteract = true;
+    // Interaktion (E): Werkstatt/Nachtclub haben Vorrang vor den Läden.
+    let uiInteract = false;
+    if (active && !vehicle.occupied && input.wasPressed('interact')) {
+      if (wsBlock) {
+        uiInteract = this.workshop?.interact() ?? false;
+      } else if (clubBlock) {
+        uiInteract = this.club?.interact(timeMs) ?? false;
+      } else if (shopOpen && shops) {
+        shops.toggle();
+        uiInteract = true;
+      } else if (this.workshop?.interact()) {
+        uiInteract = true;
+      } else if (this.club?.interact(timeMs)) {
+        uiInteract = true;
+      } else if (shops && shops.nearShopId) {
+        shops.toggle();
+        uiInteract = true;
+      }
     }
 
-    // Kiosk überfallen (R) – nur mit Waffe in der Hand und in Reichweite.
-    if (active && shops && !vehicle.occupied && !shopOpen && input.wasCodePressed('KeyR')) {
+    // Kiosk überfallen (R) – nur draussen, mit Waffe in der Hand und in Reichweite.
+    if (active && shops && !vehicle.occupied && !modal && !inInterior && input.wasCodePressed('KeyR')) {
       const p = this.player.position;
       const rob = shops.robKiosk(timeMs);
       if (rob) {
@@ -384,7 +458,7 @@ export class Game {
     }
 
     // Einsteigen in jedes Fahrzeug: Auto, Flugauto, Helikopter, Flugzeug (E).
-    if (active && traffic && !vehicle.occupied && input.wasPressed('interact') && !shopInteract) {
+    if (active && traffic && !vehicle.occupied && input.wasPressed('interact') && !uiInteract && !inInterior) {
       const p = this.player.position;
       const near = traffic.nearestAny(p.x, p.y + 1.0, p.z, 14);
       if (near) {
@@ -396,12 +470,12 @@ export class Game {
     }
 
     // Fahrzeug zuerst aktualisieren (Ein-/Aussteigen, Moduswechsel, Worker-Eingabe).
-    vehicle.update(dt, timeMs, active && !shopInteract);
+    vehicle.update(dt, timeMs, active && !uiInteract && !inInterior);
     const driving = vehicle.occupied;
 
     const pad = input.getMoveAxes();
     const playerInput: PlayerInput =
-      active && !driving && !shopOpen
+      active && !driving && !modal
         ? {
             moveX: (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0) + pad.x,
             moveZ: (input.isDown('forward') ? 1 : 0) - (input.isDown('back') ? 1 : 0) + pad.z,
@@ -417,10 +491,16 @@ export class Game {
       this.player.landImpact = 0;
     }
 
-    // Stadtleben: Fussgänger, Verkehr, Läden, Waffen.
-    npcs?.update(dt, timeMs, this.player.position.x, this.player.position.z, (dmg) => this.player.takeDamage(dmg));
-    traffic?.update(dt, timeMs);
-    if (driving && npcs && vehicle) {
+    // Nachtclub und Werkstatt aktualisieren (Prompts, Holo-Schild, NPCs, Minispiele).
+    this.club?.update(dt, timeMs, input, this.player.position.x, this.player.position.y, this.player.position.z, this.qualityLevel);
+    this.workshop?.update(dt, timeMs, this.player.position.x, this.player.position.y, this.player.position.z);
+
+    // Stadtleben: Fussgänger, Verkehr, Läden, Waffen (nur draussen).
+    if (!inInterior) {
+      npcs?.update(dt, timeMs, this.player.position.x, this.player.position.z, (dmg) => this.player.takeDamage(dmg));
+      traffic?.update(dt, timeMs);
+    }
+    if (driving && !inInterior && npcs && vehicle) {
       const vd = vehicle.debug();
       if (vd) {
         const killed = npcs.runOver(vd.x, vd.z, 2.4, timeMs);
@@ -428,7 +508,7 @@ export class Game {
         if (killed > 0) this.awardKills(killed, timeMs);
       }
     }
-    if (traffic && !driving) {
+    if (traffic && !driving && !inInterior) {
       const rdmg = traffic.runOverDamage(this.player.position.x, this.player.position.z);
       if (rdmg > 0 && timeMs - this.lastRunOverTime > 1000) {
         this.lastRunOverTime = timeMs;
@@ -446,7 +526,7 @@ export class Game {
       this.trafficPrompt = '';
     }
     // Kollisionen des Spielerfahrzeugs mit Verkehr, Zug und Gebäuden.
-    if (driving && vehicle && traffic) {
+    if (driving && vehicle && traffic && !inInterior) {
       const vd = vehicle.debug();
       const hit = traffic.collideAt(vd.x, vd.y, vd.z, vd.speedAbs);
       if (hit) this.applyVehicleImpact(hit.impact, timeMs, false);
@@ -470,7 +550,10 @@ export class Game {
       this.prevVehicleSpeed = 0;
     }
 
-    this.police?.update(dt, timeMs, this.player.position.x, this.player.position.z);
+    if (!inInterior) {
+      this.police?.setPlayerInVehicle(driving);
+      this.police?.update(dt, timeMs, this.player.position.x, this.player.position.z);
+    }
     if (this.player.health <= 0 && !this.busted) this.triggerBusted(timeMs);
     if (this.busted && timeMs >= this.bustedUntil) {
       this.busted = false;
@@ -480,20 +563,24 @@ export class Game {
       this.camCtl.snap();
       this.camCtl.update(0, this.player.position);
     }
-    this.trains?.update(dt, timeMs);
+    if (!inInterior) this.trains?.update(dt, timeMs);
     if (shops) {
-      this.shopPrompt = driving ? '' : shops.update(dt, timeMs, this.player.position);
-      this.player.speedMultiplier = shops.speedFactor(timeMs);
-      this.player.setGunVisible(shops.weaponColor() !== 0);
+      this.shopPrompt = driving || inInterior ? '' : shops.update(dt, timeMs, this.player.position);
+      this.player.speedMultiplier = Math.min(1.3, shops.speedFactor(timeMs) * (this.club?.speedFactor(timeMs) ?? 1));
+      this.player.jumpMultiplier = this.club?.jumpFactor(timeMs) ?? 1;
+      this.player.setGunVisible(!this.club?.isInside && !wsBlock && shops.weaponColor() !== 0);
     }
     const firePressed = input.consumeFire();
-    if (active && !driving && !shopOpen && firePressed) this.fireShot();
+    if (active && !driving && !modal && !inInterior && firePressed) this.fireShot();
     const punchPressed = input.consumePunch();
     const weaponEquipped = (this.shops?.weaponColor() ?? 0) !== 0;
-    if (active && !driving && !shopOpen && punchPressed) {
+    if (active && !driving && !modal && punchPressed) {
       // Schlaganimation startet immer; Schaden nur ohne Waffe in der Hand.
       this.player.punch();
-      if (!weaponEquipped && this.npcs) {
+      if (this.club?.isInside) {
+        // Club-Hausregel: Randale ruft die Sicherheitsdrohnen.
+        this.club.registerPunch(timeMs);
+      } else if (!weaponEquipped && this.npcs && !inInterior) {
         const hit = this.npcs.meleeHit(this.player.position.x, this.player.position.z, timeMs, 1);
         if (hit?.killed) {
           this.police?.addCrime(1, this.player.position.x, this.player.position.z, timeMs);
@@ -503,10 +590,10 @@ export class Game {
     }
 
     // Waffe holstern/ausrüsten (G).
-    if (active && input.wasCodePressed('KeyG') && this.shops) {
+    if (active && input.wasCodePressed('KeyG') && this.shops && !inInterior && !clubBlock) {
       this.shops.toggleWeapon();
     }
-    if (weapons) {
+    if (weapons && !inInterior) {
       weapons.update(dt, timeMs, (ox, oy, oz, dx, dy, dz, maxDist) => {
         const npcHit = npcs?.hitTest(ox, oy, oz, dx, dy, dz, maxDist) ?? null;
         const carHit = traffic?.hitTest(ox, oy, oz, dx, dy, dz, maxDist) ?? null;
@@ -521,6 +608,7 @@ export class Game {
     const focus = driving ? vehicle.getCameraFocus(this.focusVec) : this.player.position;
     this.camCtl.update(dt, focus);
     sky.update(this.camera.position, focus);
+    this.hud.updateMinimap(this.player.position.x, this.player.position.z, this.camCtl.yaw, CLUB.door);
 
     renderer.render(this.scene, this.camera);
 
@@ -565,6 +653,17 @@ export class Game {
   private pushHud(): void {
     const pr = this.currentPixelRatio();
     const v = this.vehicle?.getHud();
+    const interiorPrompt = this.interior === 'club' ? this.club?.getPrompt() ?? '' : this.workshop?.getPrompt() ?? '';
+    const action = this.nowMs < this.actionMsgUntil ? this.actionMsg : '';
+    // Prompt nur aus dem aktiven Bereich (drinnen oder draussen).
+    let prompt = action || interiorPrompt;
+    if (!prompt) {
+      if (this.interior === 'none') {
+        prompt = this.club?.getPrompt() || this.workshop?.getPrompt() || this.shopPrompt || this.trafficPrompt || (v?.prompt ?? '');
+      } else if (this.interior === 'club') {
+        prompt = v?.prompt ?? '';
+      }
+    }
     this.hud.update({
       fps: this.stats.fps,
       ms: this.stats.ms,
@@ -584,10 +683,37 @@ export class Game {
         ammo: this.shops?.wallet.ammo ?? 0,
       },
       health: this.player.health,
+      rep: this.club?.repValue ?? 0,
       wanted: this.police?.wantedLevel ?? 0,
       wantedSeen: this.police?.isSeen ?? false,
-      prompt: (this.nowMs < this.actionMsgUntil ? this.actionMsg : '') || this.shopPrompt || this.trafficPrompt || (v?.prompt ?? ''),
+      prompt,
     });
+  }
+
+  // ------------------------------------------------------------ Innenräume (Club, Werkstatt)
+
+  /** Blendet die Aussenwelt aus, wenn ein Innenraum (Club/Werkstatt) aktiv ist. */
+  private setInterior(kind: 'none' | 'club' | 'workshop'): void {
+    this.interior = kind;
+    const hidden = kind !== 'none';
+    if (this.terrain) this.terrain.group.visible = !hidden;
+    if (this.npcs) this.npcs.group.visible = !hidden;
+    if (this.traffic) this.traffic.group.visible = !hidden;
+    if (this.trains) this.trains.group.visible = !hidden;
+    if (this.police) this.police.group.visible = !hidden;
+    if (this.shops) this.shops.group.visible = !hidden;
+    if (this.weapons) this.weapons.group.visible = !hidden;
+    if (this.vehicle) this.vehicle.model.group.visible = !hidden;
+    if (this.club) this.club.exteriorGroup.visible = !hidden;
+    if (this.explosionMesh) this.explosionMesh.visible = !hidden && this.explosionT > 0;
+  }
+
+  /** Teleport mit Kamera-Sprung (auch aus Club/Werkstatt heraus). */
+  private teleportInternal(x: number, z: number, y?: number): void {
+    if (!this.terrain) return;
+    this.player.teleport(x, z, this.terrain, y);
+    this.camCtl.snap();
+    this.camCtl.update(0, this.player.position);
   }
 
   // ------------------------------------------------------------ Stadt, Läden, Waffen
@@ -715,6 +841,8 @@ export class Game {
     this.bustedUntil = timeMs + 3000;
     if (this.vehicle?.occupied) this.vehicle.exitFromApi();
     this.shops?.close();
+    this.club?.forceExit();
+    this.workshop?.forceExit();
     this.hud.showBusted();
   }
 
@@ -805,6 +933,9 @@ export class Game {
       vehicleHealth: this.vehicle?.health ?? 0,
       busted: this.busted,
       elapsed: this.elapsed,
+      interior: this.interior,
+      club: this.club?.debug() ?? null,
+      workshop: this.workshop?.debug() ?? null,
     };
   }
 
@@ -817,10 +948,31 @@ export class Game {
   }
 
   teleport(x: number, z: number, y?: number): void {
-    if (!this.terrain) return;
-    this.player.teleport(x, z, this.terrain, y);
-    this.camCtl.snap();
-    this.camCtl.update(0, this.player.position);
+    // Teleport führt immer aus Innenräumen heraus.
+    this.club?.forceExit();
+    this.workshop?.forceExit();
+    this.teleportInternal(x, z, y);
+  }
+
+  clubDebug(): ClubDebugInfo | null {
+    return this.club?.debug() ?? null;
+  }
+
+  /** Test-API: Outfit direkt setzen (z. B. für den Club-Dresscode). */
+  setOutfitFromApi(id: string): void {
+    this.player.setOutfit(id);
+    this.shops?.setOutfitId(id);
+  }
+
+  workshopDebug(): WorkshopDebugInfo | null {
+    return this.workshop?.debug() ?? null;
+  }
+
+  /** Test-API: stellt die Spielfigur in der Werkstatt an die Werkbank und öffnet das Panel. */
+  workshopOpenPanelFromApi(): boolean {
+    if (!this.workshop?.isInside) return false;
+    this.teleportInternal(193.3, -4.5, 300.1);
+    return this.workshop.openPanelForTest();
   }
 
   /** Setzt Kamerarichtung und -Neigung (für Tests und Screenshots). */

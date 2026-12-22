@@ -82,6 +82,12 @@ function yawQuat(yaw: number): Quat {
   return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
 }
 
+function wrapPi(a: number): number {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
 function quatMul(a: Quat, b: Quat): Quat {
   return {
     x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
@@ -447,17 +453,40 @@ function stepCar(dt: number): void {
 
   vehicle.updateVehicle(dt);
   thrustVisual = 0;
+
+  // Am Boden nie in Schräglage hängen bleiben: Rolle/Nicken sanft auf die
+  // reine Fahrtrichtung ausrichten, sobald ein Rad Bodenkontakt hat.
+  let grounded = false;
+  for (let i = 0; i < 4; i++) {
+    if (vehicle.wheelIsInContact(i)) {
+      grounded = true;
+      break;
+    }
+  }
+  if (grounded) {
+    const r2 = chassis.rotation();
+    rotate(r2, 0, 0, 1, fwd);
+    const yawNow = Math.atan2(fwd.x, fwd.z);
+    const target = yawQuat(yawNow);
+    const curQ: Quat = { x: r2.x, y: r2.y, z: r2.z, w: r2.w };
+    chassis.setRotation(slerp(curQ, target, 1 - Math.exp(-dt * 10)), true);
+    const av = chassis.angvel();
+    chassis.setAngvel({ x: 0, y: av.y, z: 0 }, true);
+  }
 }
 
 function stepFlight(dt: number): void {
   if (!chassis || !vehicle) return;
 
-  // Zielorientierung: Kurs/Nicken von der Kamera, Rollen von A/D bzw. Kurvenlage.
-  const targetYaw = input.lookYaw;
+  // Flugsteuerung: A/D dreht das Fahrzeug (Gier), Maus hoch/runter steuert
+  // Nicken. Die Kamera dreht das Flugzeug NICHT mit.
+  const yawInput = clamp(input.steer, -1, 1);
+  const FLIGHT_YAW_RATE = 0.85;
+  lastFlightYaw = wrapPi(lastFlightYaw + yawInput * FLIGHT_YAW_RATE * dt);
+  const targetYaw = lastFlightYaw;
   const targetPitch = clamp(input.lookPitch, FLIGHT_MAX_PITCH_DOWN, FLIGHT_MAX_PITCH_UP);
-  const yawRate = (targetYaw - lastFlightYaw) / dt;
-  lastFlightYaw = targetYaw;
-     const rollTarget = clamp(-clamp(input.steer, -1, 1) * 0.55 - yawRate * 0.55, -0.95, 0.95);
+  const yawRate = yawInput * FLIGHT_YAW_RATE;
+  const rollTarget = clamp(-yawInput * 0.4 - yawRate * 0.5, -0.95, 0.95);
   flightRoll += (rollTarget - flightRoll) * (1 - Math.exp(-dt * 5));
   flightPitch = targetPitch;
   flightYaw = targetYaw;

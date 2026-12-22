@@ -119,10 +119,20 @@ export class VehicleSystem {
     return wrapAngle(yaw + Math.PI);
   }
 
-  /** Mausblick: im Auto schwenkt sie um das Auto, im Flug steuert sie die Flugrichtung. */
+  /** Kameraabstand im Flug: Flugzeug deutlich weiter weg als Auto/Heli. */
+  private static flightDistance(kind: VehicleModelKind): number {
+    if (kind === 'plane') return 34;
+    if (kind === 'heli') return 19;
+    return 13;
+  }
+
+  /**
+   * Mausblick im Fahrzeug: schwenkt immer nur die Kamera um das Fahrzeug.
+   * Das Fahrzeug selbst dreht sich NICHT mit der Kamera (gelenkt wird mit A/D).
+   */
   handleLook(dx: number, dy: number): void {
     const camCtl = this.deps.camCtl;
-    if (this.occupied && this.current?.mode === 'car') {
+    if (this.occupied) {
       this.orbitYaw = clamp(this.orbitYaw - dx * 0.0023, -2.6, 2.6);
       camCtl.pitch = clamp(camCtl.pitch + dy * 0.0023, 0.02, 0.9);
     } else {
@@ -182,7 +192,7 @@ export class VehicleSystem {
             } else {
               camCtl.yaw = VehicleSystem.camYawBehind(yaw);
               camCtl.pitch = FLIGHT_NEUTRAL_PITCH;
-              camCtl.distance = 12;
+              camCtl.distance = VehicleSystem.flightDistance(this.model.getKind());
               this.orbitYaw = 0;
               this.client.setMode('flight');
             }
@@ -236,11 +246,16 @@ export class VehicleSystem {
           }
           this.client.sendInput({ throttle, steer, handbrake, boost, lookYaw, lookPitch, lift });
 
-          // Kamera im Automodus hinter dem Auto führen; Maus schwenkt um das Auto.
+          // Kamera hinter dem Fahrzeug führen; die Maus schwenkt nur die Kamera.
           if (cur.mode === 'car') {
             if (cur.speedAbs > 2.5) this.orbitYaw *= Math.exp(-dt * 2.2);
             const target = VehicleSystem.camYawBehind(yaw + this.orbitYaw);
             camCtl.yaw += wrapAngle(target - camCtl.yaw) * (1 - Math.exp(-dt * 5.5));
+          } else {
+            // Flug: Kamera folgt hinter dem Fahrzeug, das Fahrzeug dreht sich nicht mit ihr.
+            if (cur.speedAbs > 2.5) this.orbitYaw *= Math.exp(-dt * 0.9);
+            const target = VehicleSystem.camYawBehind(yaw + this.orbitYaw);
+            camCtl.yaw += wrapAngle(target - camCtl.yaw) * (1 - Math.exp(-dt * 3.8));
           }
 
           const kmh = Math.abs(cur.speed) * 3.6;
@@ -252,15 +267,15 @@ export class VehicleSystem {
           } else if (kind === 'plane') {
             prompt = landed
               ? 'W – Gas geben zum Abheben · E – Aussteigen'
-              : 'W – Schub · Maus – Steuern · Landen zum Aussteigen';
+              : 'W – Schub · A/D – Lenken · Maus – Steigen/Sinken · Landen zum Aussteigen';
           } else if (kind === 'heli') {
             prompt = landed
               ? 'Q – Abheben · W – Vorwärts · E – Aussteigen'
-              : 'Q – Hoch · E – Runter · W – Vorwärts · Landen zum Aussteigen';
+              : 'Q – Hoch · E – Runter · W – Vorwärts · A/D – Lenken';
           } else {
             prompt = landed
               ? 'F – Landen · E – Aussteigen'
-              : 'Q – Hoch · E – Runter · F – Landen';
+              : 'Q – Hoch · E – Runter · A/D – Lenken · F – Landen';
           }
           this.hud = {
             occupied: true,
@@ -353,6 +368,12 @@ export class VehicleSystem {
     this.client.setTuning(power);
   }
 
+  /** Werkstatt: Optik (Farbe, Spoiler, Karosserie) und Leistung (Motor/Turbo) anwenden. */
+  applyCustomization(c: import('./VehicleModel').CarCustomization): void {
+    this.model.applyCustomization(c);
+    this.client.setTuning(1 + c.engine * 0.08 + c.turbo * 0.07);
+  }
+
   /** Schaden am Fahrzeug. Gibt true zurück, wenn es explodiert (Gesundheit 0). */
   applyDamage(amount: number): boolean {
     if (amount <= 0) return false;
@@ -401,7 +422,7 @@ export class VehicleSystem {
     this.deps.player.group.visible = false;
     this.deps.player.velocity.set(0, 0, 0);
     const camCtl = this.deps.camCtl;
-    camCtl.distance = flight ? 13 : 9.5;
+    camCtl.distance = flight ? VehicleSystem.flightDistance(kind) : 9.5;
     camCtl.pitch = flight ? FLIGHT_NEUTRAL_PITCH : 0.24;
     this.orbitYaw = 0;
     camCtl.yaw = VehicleSystem.camYawBehind(yaw);
@@ -430,7 +451,7 @@ export class VehicleSystem {
       }
       camCtl.yaw = VehicleSystem.camYawBehind(yaw);
       camCtl.pitch = FLIGHT_NEUTRAL_PITCH;
-      camCtl.distance = 12;
+      camCtl.distance = VehicleSystem.flightDistance(this.model.getKind());
       this.orbitYaw = 0;
       this.client.setMode('flight');
       return true;

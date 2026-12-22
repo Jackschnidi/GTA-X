@@ -67,6 +67,8 @@ export class Player {
   landImpact = 0;
   /** Tempo-Faktor durch Energydrink/Essen aus den Läden. */
   speedMultiplier = 1;
+  /** Sprung-Faktor durch Club-Getränke. */
+  jumpMultiplier = 1;
   health = 100;
   maxHealth = 100;
 
@@ -282,7 +284,7 @@ export class Player {
     else this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
     this.coyote = this.onGround ? COYOTE_TIME : Math.max(0, this.coyote - dt);
     if (this.jumpBuffer > 0 && this.coyote > 0) {
-      this.velocity.y = JUMP_SPEED;
+      this.velocity.y = JUMP_SPEED * this.jumpMultiplier;
       this.onGround = false;
       this.coyote = 0;
       this.jumpBuffer = 0;

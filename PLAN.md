@@ -248,3 +248,15 @@ Messung: `window.__eldorado.sample(sekunden)` misst FPS (Durchschnitt, 1-%-Low),
 - [ ] Zuggleise rund um die Stadt (offen, bestehende Tracks anpassen).
 - [ ] Waffenladen-Erweiterung (offen).
 - [ ] Physik-Worker in Deploy (offen, Deployment-Problem).
+
+## Neue Anforderungen (M8 – Nachtclub, Werkstatt, Fahrgefuehl, Minimap)
+
+- [x] Nachtclub „Vanilla Unicorn": schmales Zunfthaus auf dem Markt-Platz (Aussen-Fassade 54–66 / 102–109.5, Kollision), Holo-Einhorn-Schild (eigene Canvas-Textur), Warteschlange, 2 Türsteher-Roboter (Dresscode: nicht Standard-Outfit).
+- [x] Innen-Chunk `src/club/ClubSystem.ts` wird erst beim Betreten gebaut (y = 300): Haupthalle, Bühne mit 4 Tänzern (Skelett-Hierarchien, jugendfreie Kostüme), Bar, Sitznischen, DJ-Kanzel mit Beat-Visualizer, VIP-Galerie mit Glasboden + Treppe, 5 PointLights, Rauch, Lichtkegel (nur ab Mittel), Spiegelkugel, 24 Gäste per Instancing mit 3 LODs.
+- [x] Gameplay: Holo-Armband, Waffen am Eingang gesperrt, Bar-Getränke (Sprint-/Sprung-Buff), Tanz-Rhythmusspiel (A/S/D im Takt), Drohnenrennen (7 Ringe), Quest-Kette (Kurier 640/540, Prototyp -420/420, Lufttaxi-Verfolgung 15 s), Randale → nach 2 Schlägen 3 Sicherheitsdrohnen + Fahndung, Ruf + Geld in IndexedDB (`eldorado-club`).
+- [x] Audio `src/club/ClubAudio.ts` (Web Audio, Lowpass beim Betreten).
+- [x] Tuning-Shop ist jetzt begehbare Werkstatt „Turbo-Schmiede" (`src/shop/WorkshopSystem.ts`, eigener Innenraum bei y = 300, Vorschau-Auto): Lackierung, Spoiler (Dezent/GT), Breitbau-Karosserie, Motor- und Turbostufen (Leistung an Physik-Worker). Speicherung in localStorage (`eldorado-workshop`).
+- [x] Fahrzeug bleibt am Boden nicht mehr schräg stehen (Rolle/Nicken wird bei Radkontakt auf Fahrtrichtung ausgerichtet).
+- [x] Flug: Kamera beim Flugzeug weiter weg (34 m; Heli 19 m; Flugauto 13 m). A/D lenkt das Flugzeug, die Maus schwenkt nur die Kamera; das Fahrzeug dreht sich nicht mehr mit der Kamera.
+- [x] Polizei: tiefere Trefferchance (max. 42 %, im Fahrzeug nur 30 % davon) und keine Treffer durch Gebäude (Sichtlinien-Test).
+- [x] Steuerungs-Panel nur im Menü sichtbar; Mini-Karte unten rechts (Strassenraster, Flughafen, Tankstellen, Tuning, Waffen, Mode, Kiosk, Club, Spielerpfeil).

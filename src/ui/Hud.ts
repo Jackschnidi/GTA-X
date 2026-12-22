@@ -1,6 +1,7 @@
 // HUD: Statistik, Start-/Pause-Overlay und Grafikstufen-Auswahl.
 
 import { QUALITY_SETTINGS, type QualityLevel } from '../core/config';
+import { Minimap } from './Minimap';
 
 export interface HudCallbacks {
   onStart: () => void;
@@ -26,7 +27,8 @@ export interface HudState {
   renderScale: number;
   vehicle: HudVehicleState;
   wallet: { money: number; weapon: string; ammo: number };
-  health: number;
+  health: number
+  rep?: number;
   wanted: number;
   wantedSeen: boolean;
   prompt: string;
@@ -58,9 +60,11 @@ export class Hud {
   private readonly piMoney = byId<HTMLElement>('pi-money');
   private readonly piWeapon = byId<HTMLElement>('pi-weapon');
   private readonly piHealth = byId<HTMLElement>('pi-health');
+  private readonly piRep = byId<HTMLElement>('pi-rep');
   private readonly wantedPanel = byId<HTMLElement>('wanted');
   private readonly wantedStars = byId<HTMLElement>('wanted-stars');
   private readonly promptEl = byId<HTMLDivElement>('prompt');
+  private readonly minimap = new Minimap(byId<HTMLCanvasElement>('minimap-canvas'));
 
   private readonly bustedEl = byId<HTMLDivElement>('busted');
   private readonly overlay = byId<HTMLDivElement>('overlay');
@@ -84,8 +88,14 @@ export class Hud {
     }
   }
 
+  /** Mini-Karte unten rechts aktualisieren. */
+  updateMinimap(x: number, z: number, yaw: number, clubDoor?: { x: number; z: number }): void {
+    this.minimap.draw(x, z, yaw, clubDoor);
+  }
+
   /** Zeigt das Start-Overlay mit Grafikstufen-Auswahl. */
   setReady(quality: QualityLevel, reason: string, backend: string): void {
+    document.body.classList.add('menu-open');
     this.overlayError.hidden = true;
     this.overlay.classList.remove('hidden');
     this.overlayText.textContent = `Testgelände bereit · Backend: ${backend}. Klicke, um die Maus zu steuern.`;
@@ -105,6 +115,7 @@ export class Hud {
   }
 
   hideOverlay(): void {
+    document.body.classList.remove('menu-open');
     this.overlay.classList.add('hidden');
   }
 
@@ -118,6 +129,7 @@ export class Hud {
   }
 
   showPaused(): void {
+    document.body.classList.add('menu-open');
     this.overlay.classList.remove('hidden');
     this.overlayText.textContent = 'Pause. Klicke, um weiterzuspielen.';
     this.startButton.hidden = false;
@@ -126,6 +138,7 @@ export class Hud {
   }
 
   showError(message: string): void {
+    document.body.classList.add('menu-open');
     this.overlay.classList.remove('hidden');
     this.overlayText.textContent = 'Der Start ist fehlgeschlagen.';
     this.startButton.hidden = true;
@@ -155,6 +168,7 @@ export class Hud {
     }
     this.piMoney.textContent = `${state.wallet.money} CHF`;
     this.piHealth.textContent = `${Math.round(state.health)}`;
+    this.piRep.textContent = String(state.rep ?? 0);
     this.piWeapon.textContent = state.wallet.weapon === '–' ? '–' : `${state.wallet.weapon} · ${state.wallet.ammo}`;
     this.wantedPanel.hidden = state.wanted <= 0;
     this.wantedPanel.classList.toggle('searching', state.wanted > 0 && !state.wantedSeen);

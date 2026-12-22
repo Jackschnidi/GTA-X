@@ -1,7 +1,9 @@
 // Einstiegspunkt: Spiel erzeugen, starten und eine kleine Test-API bereitstellen.
 
 import './style.css';
-import { Game, type CityDebugInfo, type GameSnapshot } from './core/Game';
+import { Game, type CityDebugInfo, type GameSnapshot, type WorkshopDebugInfo } from './core/Game';
+import type { ClubDebugInfo } from './club/ClubSystem';
+import type { CarCustomization } from './vehicle/VehicleModel';
 import type { QualityLevel } from './core/config';
 import type { SampleResult } from './core/Stats';
 import type { VehicleDebug } from './vehicle/VehicleSystem';
@@ -34,6 +36,12 @@ const api = {
   wallet: (): { money: number; weapon: string; ammo: number; weaponName: string } => game.walletInfo(),
   fire: (): boolean => game.fireFromApi(),
   crime: (stars = 1): boolean => game.crimeFromApi(stars),
+  // Nachtclub & Werkstatt
+  club: (): ClubDebugInfo | null => game.clubDebug(),
+  workshop: (): WorkshopDebugInfo | null => game.workshopDebug(),
+  customization: (): CarCustomization | null => game.workshopDebug()?.customization ?? null,
+  setOutfit: (id: string): void => game.setOutfitFromApi(id),
+  workshopOpenPanel: (): boolean => game.workshopOpenPanelFromApi(),
 };
 
 declare global {

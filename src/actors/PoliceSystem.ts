@@ -51,6 +51,7 @@ export class PoliceSystem {
   private spawnTimer = 0;
   private shotCrimeUntil = 0;
   private onPlayerDamage: ((dmg: number) => void) | null = null;
+  private playerInVehicle = false;
   private readonly obstacles: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
 
   private readonly torsoMat: THREE.MeshStandardMaterial;
@@ -124,6 +125,55 @@ export class PoliceSystem {
 
   setDamageHandler(handler: (dmg: number) => void): void {
     this.onPlayerDamage = handler;
+  }
+
+  /** Spieler sitzt im Fahrzeug: Polizei trifft deutlich seltener. */
+  setPlayerInVehicle(inVehicle: boolean): void {
+    this.playerInVehicle = inVehicle;
+  }
+
+  /**
+   * Sichtlinie in der Ebene: prüft, ob ein Gebäude zwischen zwei Punkten liegt.
+   * Wird für Schüsse und Nahkampf genutzt (keine Treffer durch Wände).
+   */
+  private hasLineOfSight(x1: number, z1: number, x2: number, z2: number): boolean {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    for (const b of this.obstacles) {
+      // Schneller Ausschluss über die Bounding-Box der Strecke.
+      if (Math.max(x1, x2) < b.minX || Math.min(x1, x2) > b.maxX) continue;
+      if (Math.max(z1, z2) < b.minZ || Math.min(z1, z2) > b.maxZ) continue;
+      // Slab-Test (Segment gegen Rechteck).
+      let t0 = 0;
+      let t1 = 1;
+      let hit = true;
+      if (Math.abs(dx) < 1e-9) {
+        if (x1 < b.minX || x1 > b.maxX) hit = false;
+      } else {
+        const inv = 1 / dx;
+        let ta = (b.minX - x1) * inv;
+        let tb = (b.maxX - x1) * inv;
+        if (ta > tb) { const t = ta; ta = tb; tb = t; }
+        t0 = Math.max(t0, ta);
+        t1 = Math.min(t1, tb);
+        if (t0 > t1) hit = false;
+      }
+      if (hit) {
+        if (Math.abs(dz) < 1e-9) {
+          if (z1 < b.minZ || z1 > b.maxZ) hit = false;
+        } else {
+          const inv = 1 / dz;
+          let ta = (b.minZ - z1) * inv;
+          let tb = (b.maxZ - z1) * inv;
+          if (ta > tb) { const t = ta; ta = tb; tb = t; }
+          t0 = Math.max(t0, ta);
+          t1 = Math.min(t1, tb);
+          if (t0 > t1) hit = false;
+        }
+      }
+      if (hit) return false;
+    }
+    return true;
   }
 
   /** Meldet ein Verbrechen. Sterne sind kumulativ (max. 5). */
@@ -264,15 +314,22 @@ export class PoliceSystem {
         if (this.wanted >= 2 && d < SHOOT_RANGE) {
           if (nowMs - o.lastAttack > SHOOT_COOLDOWN_MS) {
             o.lastAttack = nowMs;
-            // Polizei schiesst; nicht jeder Schuss trifft.
-            if (Math.random() < (this.wanted >= 4 ? 0.75 : 0.5)) {
-              this.onPlayerDamage(SHOT_DAMAGE);
+            // Keine Treffer durch Gebäude.
+            if (this.hasLineOfSight(o.x, o.z, playerX, playerZ)) {
+              // Tiefe Trefferchance: nicht jeder Schuss trifft, im Fahrzeug noch seltener.
+              const base = Math.min(0.42, 0.2 + this.wanted * 0.04);
+              const chance = this.playerInVehicle ? base * 0.3 : base;
+              if (Math.random() < chance) {
+                this.onPlayerDamage(SHOT_DAMAGE);
+              }
             }
           }
         } else if (d < MELEE_RANGE) {
           if (nowMs - o.lastAttack > MELEE_COOLDOWN_MS) {
             o.lastAttack = nowMs;
-            this.onPlayerDamage(MELEE_DAMAGE);
+            if (this.hasLineOfSight(o.x, o.z, playerX, playerZ)) {
+              this.onPlayerDamage(MELEE_DAMAGE);
+            }
           }
         }
       }
