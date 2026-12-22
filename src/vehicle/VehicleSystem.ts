@@ -84,6 +84,7 @@ export class VehicleSystem {
   private current: VehicleState | null = null;
   private orbitYaw = 0;
   private noteTimer = 0;
+  private justEnteredUntil = 0;
   private forced: Partial<VehicleInput> | null = null;
   private ready = false;
   private readyInfo: PhysicsReadyInfo = { version: '', initMs: 0 };
@@ -170,7 +171,7 @@ export class VehicleSystem {
           }
         }
 
-        if (active && input.wasPressed('interact')) {
+        if (active && input.wasPressed('interact') && nowMs > this.justEnteredUntil) {
           this.exit();
         } else {
           // Eingaben für den Worker sammeln
@@ -259,6 +260,7 @@ export class VehicleSystem {
     const camCtl = this.deps.camCtl;
     const st = this.current;
     this.occupied = true;
+    this.justEnteredUntil = performance.now() + 300;
     this.deps.player.group.visible = false;
     this.deps.player.velocity.set(0, 0, 0);
     camCtl.distance = 9.5;
@@ -323,17 +325,18 @@ export class VehicleSystem {
     return true;
   }
 
-  /** Steigt in ein beliebiges Auto (z. B. Verkehr) ein: Fahrzeug an die Position setzen und einsteigen. */
-  enterAt(x: number, y: number, z: number, yaw: number): void {
+  /** Steigt in ein beliebiges Fahrzeug ein (Auto, Flugauto, Heli, Flugzeug). */
+  enterAt(x: number, y: number, z: number, yaw: number, flight = false): void {
     this.client.reset(x, y, z, yaw);
-    // kurz warten, bis der Worker den Zustand aktualisiert hat – enter() nutzt this.current.
-    // Wir setzen occupied direkt und lassen enter() die Kamera setzen.
+    if (flight) this.client.setMode('flight');
+    // occupied direkt setzen; die Kamera wird passend zum Modus ausgerichtet.
     this.occupied = true;
+    this.justEnteredUntil = performance.now() + 300;
     this.deps.player.group.visible = false;
     this.deps.player.velocity.set(0, 0, 0);
     const camCtl = this.deps.camCtl;
-    camCtl.distance = 9.5;
-    camCtl.pitch = 0.24;
+    camCtl.distance = flight ? 13 : 9.5;
+    camCtl.pitch = flight ? FLIGHT_NEUTRAL_PITCH : 0.24;
     this.orbitYaw = 0;
     camCtl.yaw = VehicleSystem.camYawBehind(yaw);
     camCtl.snap();

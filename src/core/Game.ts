@@ -19,6 +19,7 @@ import type { VehicleInput, VehicleMode } from '../physics/protocol';
 import { NpcSystem } from '../actors/NpcSystem';
 import { TrafficSystem } from '../actors/TrafficSystem';
 import { TrainSystem } from '../actors/TrainSystem';
+import { PoliceSystem } from '../actors/PoliceSystem';
 import { ShopSystem } from '../shop/ShopSystem';
 import { WeaponSystem } from '../shop/WeaponSystem';
 import { BLOCKS, BUILDINGS, SHOPS } from '../world/cityLayout';
@@ -45,6 +46,9 @@ export interface GameSnapshot {
   physics: { ready: boolean; version: string; initMs: number; error: string | null };
   vehicle: { occupied: boolean; mode: VehicleMode; kmh: number };
   wallet: { money: number; weapon: string; ammo: number };
+  health: number;
+  wanted: number;
+  cops: number;
   elapsed: number;
 }
 
@@ -60,6 +64,8 @@ export interface CityDebugInfo {
   trains: number;
   shops: number;
   shopOpen: boolean;
+  wanted: number;
+  cops: number;
 }
 
 const HOTKEY_QUALITY: Record<string, QualityLevel> = {
@@ -85,6 +91,7 @@ export class Game {
   private npcs: NpcSystem | null = null;
   private traffic: TrafficSystem | null = null;
   private trains: TrainSystem | null = null;
+  private police: PoliceSystem | null = null;
   private shops: ShopSystem | null = null;
   private weapons: WeaponSystem | null = null;
   private shopPrompt = '';
@@ -174,9 +181,11 @@ export class Game {
     this.traffic = new TrafficSystem();
     this.trains = new TrainSystem();
     await this.trains.load();
+    this.police = new PoliceSystem();
+    this.police.setDamageHandler((dmg) => this.player.takeDamage(dmg));
     this.shops = new ShopSystem();
     this.weapons = new WeaponSystem();
-    this.scene.add(this.npcs.group, this.traffic.group, this.trains.group, this.shops.group, this.weapons.group);
+    this.scene.add(this.npcs.group, this.traffic.group, this.trains.group, this.police.group, this.shops.group, this.weapons.group);
     this.shops.onOpenChange = (open) => {
       if (open) {
         this.input?.exitPointerLock();
@@ -331,12 +340,15 @@ export class Game {
       shopInteract = true;
     }
 
-    // Einsteigen in Verkehrsautos (E).
-    if (active && traffic && !vehicle.occupied && input.isDown('interact') && !shopInteract) {
-      const near = traffic.nearestGroundCar(this.player.position.x, this.player.position.z, 15);
+    // Einsteigen in jedes Fahrzeug: Auto, Flugauto, Helikopter, Flugzeug (E).
+    if (active && traffic && !vehicle.occupied && input.wasPressed('interact') && !shopInteract) {
+      const p = this.player.position;
+      const near = traffic.nearestAny(p.x, p.y + 1.0, p.z, 14);
       if (near) {
-        vehicle.enterAt(near.x, 0.6, near.z, near.yaw);
-        traffic.stunGroundCar(near.index, 12000);
+        const enterY = near.y + (near.kind === 'car' ? 0.2 : 0.6);
+        const flight = near.kind !== 'car';
+        vehicle.enterAt(near.x, enterY, near.z, near.yaw, flight);
+        traffic.stunVehicle(near.kind, near.index, 15000);
       }
     }
 
@@ -367,7 +379,10 @@ export class Game {
     traffic?.update(dt, timeMs);
     if (driving && npcs && vehicle) {
       const vd = vehicle.debug();
-      if (vd) npcs.runOver(vd.x, vd.z, 2.3, timeMs);
+      if (vd) {
+        const killed = npcs.runOver(vd.x, vd.z, 2.4, timeMs);
+        if (killed > 0 && this.police) this.police.addCrime(1, vd.x, vd.z, timeMs, 800);
+      }
     }
     if (traffic && !driving) {
       const rdmg = traffic.runOverDamage(this.player.position.x, this.player.position.z);
@@ -375,13 +390,21 @@ export class Game {
         this.lastRunOverTime = timeMs;
         this.player.takeDamage(rdmg);
       }
-      const nearCar = traffic.nearestGroundCar(this.player.position.x, this.player.position.z, 15);
-      this.trafficPrompt = nearCar ? 'E – Einsteigen' : '';
+      const p = this.player.position;
+      const nearVeh = traffic.nearestAny(p.x, p.y + 1.0, p.z, 14);
+      if (nearVeh) {
+        const label = nearVeh.kind === 'car' ? 'Auto' : nearVeh.kind === 'aircar' ? 'Flugauto' : nearVeh.kind === 'heli' ? 'Helikopter' : 'Flugzeug';
+        this.trafficPrompt = `E – Einsteigen (${label})`;
+      } else {
+        this.trafficPrompt = '';
+      }
     } else {
       this.trafficPrompt = '';
     }
+    this.police?.update(dt, timeMs, this.player.position.x, this.player.position.z);
     if (this.player.health <= 0) {
       this.player.reset(this.terrain!);
+      this.police?.resetForRespawn();
     }
     this.trains?.update(dt, timeMs);
     if (shops) {
@@ -395,7 +418,10 @@ export class Game {
     const punchPressed = input.consumePunch();
     const weaponEquipped = (this.shops?.weaponColor() ?? 0) !== 0;
     if (active && !driving && !shopOpen && punchPressed && !weaponEquipped && this.npcs) {
-      this.npcs.meleeHit(this.player.position.x, this.player.position.z, performance.now(), 1);
+      const hit = this.npcs.meleeHit(this.player.position.x, this.player.position.z, timeMs, 1);
+      if (hit?.killed && this.police) {
+        this.police.addCrime(1, this.player.position.x, this.player.position.z, timeMs);
+      }
     }
 
     // Waffe holstern/ausrüsten (G).
@@ -407,7 +433,8 @@ export class Game {
         const npcHit = npcs?.hitTest(ox, oy, oz, dx, dy, dz, maxDist) ?? null;
         const carHit = traffic?.hitTest(ox, oy, oz, dx, dy, dz, maxDist) ?? null;
         const trainHit = this.trains?.hitTest(ox, oy, oz, dx, dy, dz, maxDist) ?? null;
-        return npcHit !== null || carHit !== null || trainHit !== null;
+        const copHit = this.police?.hitTest(ox, oy, oz, dx, dy, dz, maxDist) ?? null;
+        return npcHit !== null || carHit !== null || trainHit !== null || copHit !== null;
       });
     }
 
@@ -476,6 +503,9 @@ export class Game {
         weapon: this.shops?.weaponName() ?? '–',
         ammo: this.shops?.wallet.ammo ?? 0,
       },
+      health: this.player.health,
+      wanted: this.police?.wantedLevel ?? 0,
+      wantedSeen: this.police?.isSeen ?? false,
       prompt: this.shopPrompt || this.trafficPrompt || (v?.prompt ?? ''),
     });
   }
@@ -502,12 +532,19 @@ export class Game {
     const oy = this.player.position.y + 1.3 + dy * 1.0;
     const oz = this.player.position.z + dz * 1.0 - Math.sin(yaw) * 0.3;
     weapons.fire(ox, oy, oz, dx, dy, dz, color, 95);
-    // Schaden an NPC anwenden.
-    if (this.npcs) {
-      const hit = this.npcs.shotHit(ox, oy, oz, dx, dy, dz, 60, damage, performance.now(), this.player.position.x, this.player.position.z);
-      if (hit) {
-        // Treffer-Effekt (optional): nichts weiter.
-      }
+    const now = performance.now();
+    // Schüsse in der Öffentlichkeit erhöhen die Fahndung (mit Cooldown).
+    this.police?.addCrime(1, this.player.position.x, this.player.position.z, now, 1800);
+    // Nächsten Treffer an NPC oder Polizist ermitteln und Schaden anwenden.
+    const npcHit = this.npcs?.hitTest(ox, oy, oz, dx, dy, dz, 60) ?? null;
+    const copHit = this.police?.hitTest(ox, oy, oz, dx, dy, dz, 60) ?? null;
+    const dNpc = npcHit ? Math.hypot(npcHit.point.x - ox, npcHit.point.y - oy, npcHit.point.z - oz) : Infinity;
+    const dCop = copHit ? Math.hypot(copHit.point.x - ox, copHit.point.y - oy, copHit.point.z - oz) : Infinity;
+    if (copHit && dCop <= dNpc) {
+      this.police?.shotHit(ox, oy, oz, dx, dy, dz, 60, damage, now, this.player.position.x, this.player.position.z);
+    } else if (npcHit && this.npcs) {
+      const killed = this.npcs.damageNpc(npcHit.index, damage, now, this.player.position.x, this.player.position.z);
+      if (killed && this.police) this.police.addCrime(1, this.player.position.x, this.player.position.z, now);
     }
     return true;
   }
@@ -526,6 +563,8 @@ export class Game {
       trains: this.trains?.count ?? 0,
       shops: SHOPS.length,
       shopOpen: this.shops?.isOpen ?? false,
+      wanted: this.police?.wantedLevel ?? 0,
+      cops: this.police?.activeCount ?? 0,
     };
   }
 
@@ -538,6 +577,11 @@ export class Game {
 
   fireFromApi(): boolean {
     return this.fireShot();
+  }
+
+  /** Test-API: meldet ein Verbrechen und startet die Fahndung. */
+  crimeFromApi(stars = 1): boolean {
+    return this.police?.addCrime(stars, this.player.position.x, this.player.position.z, performance.now()) ?? false;
   }
 
   trainPositions(): Array<{ x: number; y: number; z: number; yaw: number }> {
@@ -586,6 +630,9 @@ export class Game {
         weapon: this.shops?.weaponName() ?? '–',
         ammo: this.shops?.wallet.ammo ?? 0,
       },
+      health: this.player.health,
+      wanted: this.police?.wantedLevel ?? 0,
+      cops: this.police?.activeCount ?? 0,
       elapsed: this.elapsed,
     };
   }

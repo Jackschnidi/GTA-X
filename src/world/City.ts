@@ -1,23 +1,24 @@
-// Stadt-Optik ElDorado (Zürich-inspiriert): Strassen, Brücken, Bürgersteige,
-// Häuser (Instanzen in gemergten Meshes), Wahrzeichen (Zürich HB, Grossmünster,
-// Fraumünster, St. Peter, Landesmuseum, Prime Tower, ETH, Uetliberg-Turm),
-// Gleisfeld, Laternen und Neon. Alle Daten kommen aus cityLayout.ts.
+// Stadt-Optik El Dorado 2090: farbige futuristische Grossstadt mit Rasterstrassen,
+// Neon-Gebäuden, Plätzen, Parks, Flughafen, Gleisrunde und Wahrzeichen.
+// Alle Daten kommen aus cityLayout.ts. Alles wird in wenige Puffer gemerged.
 
 import * as THREE from 'three/webgpu';
 import type { QualitySettings } from '../core/config';
-import { BLOCKS, ROADS, BUILDINGS, TRAFFIC_LIGHTS, TRAIN_TRACKS, isWater, type Vec2 } from './cityLayout';
+import {
+  AIRPORT,
+  BLOCKS,
+  BUILDINGS,
+  LANDMARKS,
+  ROADS,
+  TRAFFIC_LIGHTS,
+  TRAIN_TRACKS,
+  type Vec2,
+} from './cityLayout';
 
-type P3 = [number, number, number];
-type N3 = [number, number, number];
-
-// ---------------------------------------------------------------- Bausteine
-
-/** Sammelt Geometrien mit Vertex-Farben in einem einzigen Puffer. */
 class GeoBuilder {
   private pos: number[] = [];
   private nrm: number[] = [];
   private col: number[] = [];
-  private uv: number[] = [];
   private readonly c = new THREE.Color();
   private readonly v = new THREE.Vector3();
   private readonly m = new THREE.Matrix4();
@@ -27,10 +28,6 @@ class GeoBuilder {
   private readonly pv = new THREE.Vector3();
   private readonly sv = new THREE.Vector3();
 
-  get vertexCount(): number {
-    return this.pos.length / 3;
-  }
-
   add(geo: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1): this {
     const g = geo.index ? geo.toNonIndexed() : geo;
     this.e.set(rx, ry, rz);
@@ -39,7 +36,6 @@ class GeoBuilder {
     this.nm.getNormalMatrix(this.m);
     const p = g.attributes.position as THREE.BufferAttribute;
     const n = g.attributes.normal as THREE.BufferAttribute;
-    const t = g.attributes.uv as THREE.BufferAttribute | undefined;
     this.c.setHex(color);
     for (let i = 0; i < p.count; i++) {
       this.v.fromBufferAttribute(p, i).applyMatrix4(this.m);
@@ -47,14 +43,13 @@ class GeoBuilder {
       this.v.fromBufferAttribute(n, i).applyMatrix3(this.nm).normalize();
       this.nrm.push(this.v.x, this.v.y, this.v.z);
       this.col.push(this.c.r, this.c.g, this.c.b);
-      if (t) this.uv.push(t.getX(i), t.getY(i));
-      else this.uv.push(0, 0);
     }
     if (g !== geo) g.dispose();
     return this;
   }
 
   box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: number): this {
+    if (x1 <= x0 || y1 <= y0 || z1 <= z0) return this;
     return this.add(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), color, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
   }
 
@@ -62,77 +57,25 @@ class GeoBuilder {
     return this.add(new THREE.CylinderGeometry(rTop, rBottom, h, seg), color, x, y0 + h / 2, z);
   }
 
-  /** Flaches Viereck; mit wantNormal wird die Windung passend gedreht. */
-  quad(p0: P3, p1: P3, p2: P3, p3: P3, color: number, wantNormal?: N3): this {
-    let q1 = p1;
-    let q3 = p3;
-    const ax = p1[0] - p0[0];
-    const ay = p1[1] - p0[1];
-    const az = p1[2] - p0[2];
-    const bx = p2[0] - p0[0];
-    const by = p2[1] - p0[1];
-    const bz = p2[2] - p0[2];
-    const nx = ay * bz - az * by;
-    const ny = az * bx - ax * bz;
-    const nz = ax * by - ay * bx;
-    if (wantNormal && nx * wantNormal[0] + ny * wantNormal[1] + nz * wantNormal[2] < 0) {
-      q1 = p3;
-      q3 = p1;
-    }
-    this.tri(p0, q1, p2, color);
-    this.tri(p0, p2, q3, color);
+  quad(p0: [number, number, number], p1: [number, number, number], p2: [number, number, number], p3: [number, number, number], color: number): this {
+    this.tri(p0, p1, p2, color);
+    this.tri(p0, p2, p3, color);
     return this;
   }
 
-  tri(p0: P3, p1: P3, p2: P3, color: number): this {
-    const ax = p1[0] - p0[0];
-    const ay = p1[1] - p0[1];
-    const az = p1[2] - p0[2];
-    const bx = p2[0] - p0[0];
-    const by = p2[1] - p0[1];
-    const bz = p2[2] - p0[2];
+  tri(p0: [number, number, number], p1: [number, number, number], p2: [number, number, number], color: number): this {
+    const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+    const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
     let nx = ay * bz - az * by;
     let ny = az * bx - ax * bz;
     let nz = ax * by - ay * bx;
     const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len;
-    ny /= len;
-    nz /= len;
+    nx /= len; ny /= len; nz /= len;
     this.c.setHex(color);
     for (const p of [p0, p1, p2]) {
       this.pos.push(p[0], p[1], p[2]);
       this.nrm.push(nx, ny, nz);
       this.col.push(this.c.r, this.c.g, this.c.b);
-      this.uv.push(0, 0);
-    }
-    return this;
-  }
-
-  /** Fassaden-Viereck mit skalierten UV (für Fenstertexturen). */
-  faceQuad(p0: P3, p1: P3, p2: P3, p3: P3, color: number, uMax: number, vMax: number): this {
-    const ax = p1[0] - p0[0];
-    const ay = p1[1] - p0[1];
-    const az = p1[2] - p0[2];
-    const bx = p2[0] - p0[0];
-    const by = p2[1] - p0[1];
-    const bz = p2[2] - p0[2];
-    let nx = ay * bz - az * by;
-    let ny = az * bx - ax * bz;
-    let nz = ax * by - ay * bx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len;
-    ny /= len;
-    nz /= len;
-    this.c.setHex(color);
-    const pts: P3[] = [p0, p1, p2, p3];
-    const uvs: Array<[number, number]> = [[0, 0], [uMax, 0], [uMax, vMax], [0, vMax]];
-    for (const i of [0, 1, 2, 0, 2, 3]) {
-      const p = pts[i]!;
-      const t = uvs[i]!;
-      this.pos.push(p[0], p[1], p[2]);
-      this.nrm.push(nx, ny, nz);
-      this.col.push(this.c.r, this.c.g, this.c.b);
-      this.uv.push(t[0], t[1]);
     }
     return this;
   }
@@ -142,177 +85,8 @@ class GeoBuilder {
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos), 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.nrm), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.col), 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(this.uv), 2));
     geo.computeBoundingSphere();
     return geo;
-  }
-}
-
-/** Zifferblätter: Sammlung von Vierecken mit Uhr-Textur. */
-class ClockBuilder {
-  private pos: number[] = [];
-  private nrm: number[] = [];
-  private uv: number[] = [];
-
-  quad(cx: number, cy: number, cz: number, size: number, facing: 'n' | 's' | 'e' | 'w'): this {
-    const h = size / 2;
-    let p: P3[];
-    let n: N3;
-    if (facing === 's') {
-      p = [[cx - h, cy - h, cz], [cx + h, cy - h, cz], [cx + h, cy + h, cz], [cx - h, cy + h, cz]];
-      n = [0, 0, 1];
-    } else if (facing === 'n') {
-      p = [[cx + h, cy - h, cz], [cx - h, cy - h, cz], [cx - h, cy + h, cz], [cx + h, cy + h, cz]];
-      n = [0, 0, -1];
-    } else if (facing === 'e') {
-      p = [[cx, cy - h, cz + h], [cx, cy - h, cz - h], [cx, cy + h, cz - h], [cx, cy + h, cz + h]];
-      n = [1, 0, 0];
-    } else {
-      p = [[cx, cy - h, cz - h], [cx, cy - h, cz + h], [cx, cy + h, cz + h], [cx, cy + h, cz - h]];
-      n = [-1, 0, 0];
-    }
-    const uvs: Array<[number, number]> = [[0, 0], [1, 0], [1, 1], [0, 1]];
-    for (const i of [0, 1, 2, 0, 2, 3]) {
-      const q = p[i]!;
-      const t = uvs[i]!;
-      this.pos.push(q[0], q[1], q[2]);
-      this.nrm.push(n[0], n[1], n[2]);
-      this.uv.push(t[0], t[1]);
-    }
-    return this;
-  }
-
-  get empty(): boolean {
-    return this.pos.length === 0;
-  }
-
-  build(): THREE.BufferGeometry {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos), 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.nrm), 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(this.uv), 2));
-    geo.computeBoundingSphere();
-    return geo;
-  }
-}
-
-// ---------------------------------------------------------------- Texturen
-
-export function makeFacadeTexture(kind: 'old' | 'modern'): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    if (kind === 'old') {
-      ctx.fillStyle = '#f1eadb';
-      ctx.fillRect(0, 0, 128, 128);
-      // Putzflecken
-      ctx.fillStyle = 'rgba(160,150,130,0.10)';
-      ctx.fillRect(0, 96, 128, 32);
-      for (let wy = 0; wy < 2; wy++) {
-        for (let wx = 0; wx < 2; wx++) {
-          const x = 14 + wx * 64;
-          const y = 16 + wy * 64;
-          ctx.fillStyle = '#c4bcab';
-          ctx.fillRect(x - 4, y - 4, 44, 50);
-          ctx.fillStyle = '#2f3c4a';
-          ctx.fillRect(x, y, 36, 42);
-          ctx.fillStyle = '#5f7890';
-          ctx.fillRect(x + 3, y + 3, 13, 17);
-          ctx.fillStyle = '#e9e1d0';
-          ctx.fillRect(x + 17, y, 2, 42);
-          ctx.fillRect(x, y + 20, 36, 2);
-          // Fenstersims
-          ctx.fillStyle = '#d8cfbd';
-          ctx.fillRect(x - 6, y + 44, 48, 4);
-        }
-      }
-    } else {
-      ctx.fillStyle = '#dde5ea';
-      ctx.fillRect(0, 0, 128, 128);
-      for (let py = 0; py < 2; py++) {
-        for (let px = 0; px < 2; px++) {
-          const x = px * 64;
-          const y = py * 64;
-          ctx.fillStyle = (px + py) % 2 ? '#2a4459' : '#375a75';
-          ctx.fillRect(x + 3, y + 3, 58, 58);
-          ctx.fillStyle = 'rgba(170,210,240,0.30)';
-          ctx.fillRect(x + 4, y + 4, 56, 16);
-          ctx.fillStyle = '#9fb2c0';
-          ctx.fillRect(x, y, 3, 64);
-          ctx.fillRect(x, y, 64, 3);
-        }
-      }
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
-function makeClockTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, 128, 128);
-    ctx.fillStyle = '#f6f2e6';
-    ctx.beginPath();
-    ctx.arc(64, 64, 60, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#2b3036';
-    ctx.lineWidth = 7;
-    ctx.stroke();
-    ctx.strokeStyle = '#2b3036';
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const r0 = i % 3 === 0 ? 42 : 48;
-      ctx.lineWidth = i % 3 === 0 ? 6 : 3;
-      ctx.beginPath();
-      ctx.moveTo(64 + Math.cos(a) * r0, 64 + Math.sin(a) * r0);
-      ctx.lineTo(64 + Math.cos(a) * 54, 64 + Math.sin(a) * 54);
-      ctx.stroke();
-    }
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(64, 64);
-    ctx.lineTo(64, 30);
-    ctx.stroke();
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(64, 64);
-    ctx.lineTo(92, 74);
-    ctx.stroke();
-    ctx.fillStyle = '#2b3036';
-    ctx.beginPath();
-    ctx.arc(64, 64, 5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/** Satteldach über einem Rechteck. */
-export function prismRoof(b: GeoBuilder, x0: number, x1: number, z0: number, z1: number, y0: number, ridge: number, alongX: boolean, color: number): void {
-  const yr = y0 + ridge;
-  if (alongX) {
-    const zc = (z0 + z1) / 2;
-    b.quad([x0, y0, z1], [x1, y0, z1], [x1, yr, zc], [x0, yr, zc], color, [0, 1, 0]);
-    b.quad([x1, y0, z0], [x0, y0, z0], [x0, yr, zc], [x1, yr, zc], color, [0, 1, 0]);
-    b.tri([x0, y0, z0], [x0, y0, z1], [x0, yr, zc], color);
-    b.tri([x1, y0, z1], [x1, y0, z0], [x1, yr, zc], color);
-  } else {
-    const xc = (x0 + x1) / 2;
-    b.quad([x0, y0, z0], [x0, y0, z1], [xc, yr, z1], [xc, yr, z0], color, [0, 1, 0]);
-    b.quad([x1, y0, z1], [x1, y0, z0], [xc, yr, z0], [xc, yr, z1], color, [0, 1, 0]);
-    b.tri([x1, y0, z0], [x0, y0, z0], [xc, yr, z0], color);
-    b.tri([x0, y0, z1], [x1, y0, z1], [xc, yr, z1], color);
   }
 }
 
@@ -321,18 +95,14 @@ function hash01(i: number): number {
   return s - Math.floor(s);
 }
 
-// ---------------------------------------------------------------- Farben
+function lighten(color: number, f: number): number {
+  const r = Math.min(255, Math.round(((color >> 16) & 0xff) * f));
+  const g = Math.min(255, Math.round(((color >> 8) & 0xff) * f));
+  const b = Math.min(255, Math.round((color & 0xff) * f));
+  return (r << 16) | (g << 8) | b;
+}
 
-export const SAND = 0xcbb392;
-export const SAND_L = 0xdbcab0;
-export const STONE = 0xd3cab4;
-export const STONE_W = 0xe2dac8;
-export const ROOF_D = 0x4d5560;
-export const COPPER = 0x4f9a7a;
-export const CONCRETE = 0xb2b0a8;
-export const DARK_OPEN = 0x2c3a48;
-
-// ---------------------------------------------------------------- City
+const NEON = [0x2fe0ff, 0xff3fd0, 0xffd23f, 0x7cff6b, 0xff8a3d, 0xb06bff];
 
 export class City {
   readonly group = new THREE.Group();
@@ -340,37 +110,29 @@ export class City {
   private readonly opaque = new GeoBuilder();
   private readonly glass = new GeoBuilder();
   private readonly glow = new GeoBuilder();
-  private readonly clocks = new ClockBuilder();
-
   private readonly shadowMeshes: THREE.Mesh[] = [];
-  private lights: THREE.InstancedMesh | null = null;
-  private lightTotal = 0;
 
   constructor(settings: QualitySettings) {
     this.group.name = 'City';
     this.buildPavement();
     this.buildBuildings();
-    this.buildTrafficLights();
+    this.buildLandmarks();
     this.buildRoads();
-    this.buildRail();
+    this.buildTrafficLights();
     this.buildTrainRails();
-    this.buildTunnels();
     this.buildAirport();
-    this.buildMarkers();
-    this.buildLights();
 
-    // Wahrzeichen: opak, Glas, Neon, Zifferblätter
-    const opaqueMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 });
+    const opaqueMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.12 });
     const opaqueMesh = new THREE.Mesh(this.opaque.build(), opaqueMat);
-    opaqueMesh.name = 'LandmarkOpaque';
+    opaqueMesh.name = 'CityOpaque';
     opaqueMesh.castShadow = true;
     opaqueMesh.receiveShadow = true;
     this.shadowMeshes.push(opaqueMesh);
     this.group.add(opaqueMesh);
 
-    const glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.3 });
+    const glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.55, transparent: true, opacity: 0.82 });
     const glassMesh = new THREE.Mesh(this.glass.build(), glassMat);
-    glassMesh.name = 'LandmarkGlass';
+    glassMesh.name = 'CityGlass';
     glassMesh.receiveShadow = true;
     this.group.add(glassMesh);
 
@@ -379,88 +141,47 @@ export class City {
     glowMesh.name = 'CityNeon';
     this.group.add(glowMesh);
 
-    if (!this.clocks.empty) {
-      const clockMesh = new THREE.Mesh(
-        this.clocks.build(),
-        new THREE.MeshBasicMaterial({ map: makeClockTexture(), transparent: true, toneMapped: false }),
-      );
-      clockMesh.name = 'CityClocks';
-      this.group.add(clockMesh);
-    }
-
     this.setQuality(settings);
   }
 
   setQuality(settings: QualitySettings): void {
     for (const m of this.shadowMeshes) m.castShadow = settings.shadows;
-    if (this.lights) {
-      const cap = settings.level === 'low' ? 110 : settings.level === 'medium' ? 180 : this.lightTotal;
-      this.lights.count = Math.min(this.lightTotal, cap);
-    }
   }
 
-  // ------------------------------------------------------------ Gebäude
-
-  private buildBuildings(): void {
-    const b = this.opaque;
-    for (const bd of BUILDINGS) {
-      const x0 = bd.x - bd.w / 2;
-      const x1 = bd.x + bd.w / 2;
-      const z0 = bd.z - bd.d / 2;
-      const z1 = bd.z + bd.d / 2;
-      const bottom = bd.bottom ?? 0;
-      const top = bottom + bd.h;
-      // Futuristisch: leicht transparent wirkende Glasfassade über opakem Kern.
-      b.box(x0, x1, bottom, bottom + Math.min(2.6, bd.h * 0.12), z0, z1, bd.color);
-      b.box(x0 + 0.6, x1 - 0.6, bottom + 2.6, top, z0 + 0.6, z1 - 0.6, bd.color);
-      // Dachkante/Neon
-      this.glow.box(x0, x1, top - 0.3, top + 0.15, z0, z1, 0x38bdf8);
-    }
-  }
-
-  // ------------------------------------------------------------ Ampeln
-
-  private buildTrafficLights(): void {
-    const b = this.opaque;
-    const g = this.glow;
-    for (const tl of TRAFFIC_LIGHTS) {
-      // Mast
-      b.cyl(tl.x, 0, tl.z, 0.12, 0.12, 4.2, 6, 0x2c3a48);
-      // Gehäuse
-      b.box(tl.x - 0.35, tl.x + 0.35, 3.6, 4.3, tl.z - 0.2, tl.z + 0.2, 0x1c2532);
-      // Lichter (rot + grün) als Glow
-      g.box(tl.x - 0.22, tl.x + 0.22, 3.75, 3.95, tl.z - 0.12, tl.z + 0.12, 0xff3030);
-      g.box(tl.x - 0.22, tl.x + 0.22, 4.0, 4.2, tl.z - 0.12, tl.z + 0.12, 0x30ff60);
-    }
-  }
-
-  // ------------------------------------------------------------ Bürgersteige
+  // ------------------------------------------------------------ Gehsteige & Plätze
 
   private buildPavement(): void {
     const b = new GeoBuilder();
     let idx = 0;
     for (const blk of BLOCKS) {
-      const shade = 0.9 + hash01(idx++) * 0.14;
-      const r = Math.min(255, Math.round(0x8c * shade));
-      const g = Math.min(255, Math.round(0x91 * shade));
-      const bb = Math.min(255, Math.round(0x97 * shade));
-      const color = (r << 16) | (g << 8) | bb;
-      b.quad([blk.x0, 0.02, blk.z0], [blk.x0, 0.02, blk.z1], [blk.x1, 0.02, blk.z1], [blk.x1, 0.02, blk.z0], color, [0, 1, 0]);
-    }
-    // Plätze (Lindenhof, Paradeplatz, Bellevue)
-    const plazas: Array<[number, number, number, number, number]> = [
-      [13.5, 17.5, 28.5, 32.5, 0xa59c8d],
-      [-11, 75, 15, 93, 0x9d968c],
-      [62, 132, 96, 158, 0xa39c90],
-    ];
-    for (const [x0, z0, x1, z1, color] of plazas) {
-      b.quad([x0, 0.035, z0], [x0, 0.035, z1], [x1, 0.035, z1], [x1, 0.035, z0], color, [0, 1, 0]);
+      const t = hash01(idx++);
+      let color: number;
+      if (blk.kind === 'plaza') color = 0x4a3d6b;
+      else if (blk.kind === 'park') color = 0x1f6b4f;
+      else if (blk.kind === 'tower') color = 0x31345c;
+      else color = 0x3a4470;
+      color = lighten(color, 0.9 + t * 0.2);
+      b.quad(
+        [blk.x0, 0.02, blk.z0],
+        [blk.x0, 0.02, blk.z1],
+        [blk.x1, 0.02, blk.z1],
+        [blk.x1, 0.02, blk.z0],
+        color,
+      );
+      // Leuchtende Gehsteigkante rund um den Block.
+      const edge = lighten(NEON[idx % NEON.length]!, 1.0);
+      const y = 0.03;
+      const w = 0.28;
+      b.quad([blk.x0, y, blk.z0], [blk.x1, y, blk.z0], [blk.x1, y, blk.z0 + w], [blk.x0, y, blk.z0 + w], edge);
+      b.quad([blk.x0, y, blk.z1 - w], [blk.x1, y, blk.z1 - w], [blk.x1, y, blk.z1], [blk.x0, y, blk.z1], edge);
+      b.quad([blk.x0, y, blk.z0], [blk.x0 + w, y, blk.z0], [blk.x0 + w, y, blk.z1], [blk.x0, y, blk.z1], edge);
+      b.quad([blk.x1 - w, y, blk.z0], [blk.x1, y, blk.z0], [blk.x1, y, blk.z1], [blk.x1 - w, y, blk.z1], edge);
     }
     const mesh = new THREE.Mesh(
       b.build(),
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: 0.92,
+        roughness: 0.9,
         metalness: 0.0,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -472,9 +193,121 @@ export class City {
     this.group.add(mesh);
   }
 
+  // ------------------------------------------------------------ Gebäude
+
+  private buildBuildings(): void {
+    const o = this.opaque;
+    const g = this.glass;
+    const n = this.glow;
+    let bi = 0;
+    for (const bd of BUILDINGS) {
+      const x0 = bd.x - bd.w / 2;
+      const x1 = bd.x + bd.w / 2;
+      const z0 = bd.z - bd.d / 2;
+      const z1 = bd.z + bd.d / 2;
+      const bottom = bd.bottom ?? 0;
+      const top = bottom + bd.h;
+      const neon = NEON[bi % NEON.length]!;
+      const body = lighten(bd.color, 0.72);
+      const trim = lighten(bd.color, 1.15);
+      bi++;
+
+      if (bd.kind === 'tower') {
+        const tier1 = bottom + bd.h * 0.62;
+        o.box(x0, x1, bottom, tier1, z0, z1, body);
+        const ix = (x1 - x0) * 0.16;
+        const iz = (z1 - z0) * 0.16;
+        // Gläserne Aussenhaut.
+        g.box(x0 + 0.25, x1 - 0.25, bottom + 1.0, tier1 - 0.4, z0 + 0.25, z1 - 0.25, body);
+        o.box(x0 + ix, x1 - ix, tier1, top, z0 + iz, z1 - iz, trim);
+        g.box(x0 + ix + 0.2, x1 - ix - 0.2, tier1 + 0.5, top - 0.3, z0 + iz + 0.2, z1 - iz - 0.2, trim);
+        // Neonbänder.
+        for (let yy = bottom + 10; yy < top - 3; yy += 14) {
+          n.box(x0 - 0.08, x1 + 0.08, yy, yy + 0.45, z0 - 0.08, z1 + 0.08, neon);
+        }
+        n.box(x0 + ix - 0.1, x1 - ix + 0.1, top - 0.2, top + 0.5, z0 + iz - 0.1, z1 - iz + 0.1, neon);
+        // Antenne/Spitze.
+        o.cyl(bd.x, top, bd.z, 0.18, 0.34, 14, 6, trim);
+        n.box(bd.x - 0.35, bd.x + 0.35, top + 13.4, top + 14.6, bd.z - 0.35, bd.z + 0.35, neon);
+      } else if (bd.kind === 'modern') {
+        o.box(x0, x1, bottom, top, z0, z1, body);
+        g.box(x0 + 0.7, x1 - 0.7, bottom + 2.0, top - 1.0, z0 + 0.7, z1 - 0.7, lighten(bd.color, 0.95));
+        // Dachkante.
+        n.box(x0, x1, top - 0.25, top + 0.25, z0, z1, neon);
+        // Senkrechte Lichtstreifen an den Ecken.
+        for (const sx of [x0, x1]) {
+          for (const sz of [z0, z1]) {
+            n.box(sx - 0.22, sx + 0.22, bottom + 3, top - 2, sz - 0.22, sz + 0.22, trim);
+          }
+        }
+        // Horizontale Fensterbänder.
+        for (let yy = bottom + 7; yy < top - 3; yy += 9) {
+          n.box(x0 - 0.05, x0 + 0.06, yy, yy + 0.4, z0, z1, neon);
+          n.box(x1 - 0.06, x1 + 0.05, yy, yy + 0.4, z0, z1, neon);
+        }
+        // Dachgarten/Aufbau.
+        o.box(bd.x - (x1 - x0) * 0.16, bd.x + (x1 - x0) * 0.16, top, top + 2.2, bd.z - (z1 - z0) * 0.16, bd.z + (z1 - z0) * 0.16, trim);
+      } else {
+        // Farbige Wohn-/Kulturblöcke.
+        o.box(x0, x1, bottom, top, z0, z1, body);
+        g.box(x0 + 0.8, x1 - 0.8, bottom + 2.4, top - 1.2, z0 - 0.06, z1 + 0.06, lighten(bd.color, 0.9));
+        // Farbige Dachkrone.
+        o.box(x0 - 0.3, x1 + 0.3, top, top + 0.9, z0 - 0.3, z1 + 0.3, trim);
+        n.box(x0 - 0.35, x1 + 0.35, top + 0.7, top + 1.15, z0 - 0.35, z1 + 0.35, neon);
+        // Warme Fensterreihen.
+        for (let yy = bottom + 5.5; yy < top - 2; yy += 6.5) {
+          n.box(x0 - 0.04, x0 + 0.05, yy, yy + 0.5, z0 + 1.2, z1 - 1.2, 0xfff2b0);
+          n.box(x1 - 0.05, x1 + 0.04, yy, yy + 0.5, z0 + 1.2, z1 - 1.2, 0xfff2b0);
+          n.box(x0 + 1.2, x1 - 1.2, yy, yy + 0.5, z0 - 0.04, z0 + 0.05, 0xfff2b0);
+          n.box(x0 + 1.2, x1 - 1.2, yy, yy + 0.5, z1 - 0.05, z1 + 0.04, 0xfff2b0);
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ Wahrzeichen
+
+  private buildLandmarks(): void {
+    const o = this.opaque;
+    const g = this.glass;
+    const n = this.glow;
+    const { x, z } = LANDMARKS.nexus;
+    // Nexus-Spire: mehrstufiger Leuchtturm in der Stadtmitte.
+    o.box(x - 14, x + 14, 0, 10, z - 14, z + 14, 0x252a55);
+    o.box(x - 11, x + 11, 10, 42, z - 11, z + 11, 0x3b3f8a);
+    g.box(x - 10.2, x + 10.2, 11, 41, z - 10.2, z + 10.2, 0x4e55b8);
+    o.box(x - 8, x + 8, 42, 92, z - 8, z + 8, 0x5a47b0);
+    g.box(x - 7.2, x + 7.2, 43, 91, z - 7.2, z + 7.2, 0x7f66e0);
+    o.box(x - 5, x + 5, 92, 140, z - 5, z + 5, 0x8a3fb5);
+    g.box(x - 4.2, x + 4.2, 93, 139, z - 4.2, z + 4.2, 0xc46bf0);
+    o.cyl(x, 140, z, 0.5, 2.2, 28, 8, 0xff6bd6);
+    n.cyl(x, 167, z, 0.1, 1.0, 4, 8, 0xff9df0);
+    for (const yy of [42, 92, 140]) {
+      n.box(x - 12, x + 12, yy - 0.6, yy + 0.6, z - 12, z + 12, yy === 140 ? 0xff5ad6 : 0x39e6ff);
+    }
+    for (let yy = 20; yy < 138; yy += 16) {
+      n.box(x - 8.3, x + 8.3, yy, yy + 0.6, z - 8.3, z + 8.3, 0x35d8ff);
+    }
+
+    // Markt-Platz: Holo-Brunnen.
+    const m = { x: 60, z: 60 };
+    o.cyl(m.x, 0.02, m.z, 5.2, 5.8, 0.8, 20, 0x3d356b);
+    n.cyl(m.x, 0.8, m.z, 4.0, 4.6, 0.25, 20, 0x39e6ff);
+    o.cyl(m.x, 0.9, m.z, 0.7, 1.1, 2.4, 12, 0x4b3f86);
+    n.cyl(m.x, 3.4, m.z, 2.4, 2.4, 0.35, 20, 0xff4fd8);
+
+    // Hologramm-Ringe über den Parks.
+    const parkCenters: Array<[number, number]> = [
+      [-420, 420], [420, -420], [-180, -420], [420, 420],
+    ];
+    for (const [px, pz] of parkCenters) {
+      o.cyl(px, 0, pz, 1.0, 1.6, 3.5, 10, 0x2b6b5a);
+      n.cyl(px, 3.6, pz, 2.8, 2.8, 0.4, 18, 0x7cffb2);
+    }
+  }
+
   // ------------------------------------------------------------ Strassen
 
-  /** Band entlang einer Polyline (nach oben schauend). */
   private ribbon(b: GeoBuilder, pts: Vec2[], half: number, y: number, color: number): void {
     const n = pts.length;
     if (n < 2) return;
@@ -487,114 +320,81 @@ export class City {
       let dx = next[0] - prev[0];
       let dz = next[1] - prev[1];
       const len = Math.hypot(dx, dz) || 1;
-      dx /= len;
-      dz /= len;
-      const nx = -dz;
-      const nz = dx;
-      left.push([p[0] + nx * half, p[1] + nz * half]);
-      right.push([p[0] - nx * half, p[1] - nz * half]);
+      dx /= len; dz /= len;
+      left.push([p[0] - dz * half, p[1] + dx * half]);
+      right.push([p[0] + dz * half, p[1] - dx * half]);
     }
     for (let i = 0; i < n - 1; i++) {
-      const l0 = left[i]!;
-      const l1 = left[i + 1]!;
-      const r0 = right[i]!;
-      const r1 = right[i + 1]!;
-      b.quad([l0[0], y, l0[1]], [l1[0], y, l1[1]], [r1[0], y, r1[1]], [r0[0], y, r0[1]], color, [0, 1, 0]);
+      const l0 = left[i]!, l1 = left[i + 1]!, r0 = right[i]!, r1 = right[i + 1]!;
+      b.tri([l0[0], y, l0[1]], [l1[0], y, l1[1]], [r1[0], y, r1[1]], color);
+      b.tri([l0[0], y, l0[1]], [r1[0], y, r1[1]], [r0[0], y, r0[1]], color);
     }
   }
 
-  /** Gestrichelte Mittellinie entlang einer Polyline. */
   private dashes(b: GeoBuilder, pts: Vec2[], y: number, color: number): void {
-    let carry = 0; // Restlänge bis zum nächsten Strichbeginn
-    const period = 9;
-    const dash = 3.2;
-    const half = 0.14;
+    const period = 10;
+    const dash = 4;
+    const half = 0.18;
     for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i]!;
-      const c = pts[i + 1]!;
+      const a = pts[i]!, c = pts[i + 1]!;
       const segLen = Math.hypot(c[0] - a[0], c[1] - a[1]);
       if (segLen < 1e-3) continue;
       const dx = (c[0] - a[0]) / segLen;
       const dz = (c[1] - a[1]) / segLen;
-      const nx = -dz;
-      const nz = dx;
-      let s = carry;
-      while (s < segLen) {
+      const nx = -dz, nz = dx;
+      for (let s = 0; s < segLen; s += period) {
         const e = Math.min(segLen, s + dash);
-        if (e - s > 0.4) {
-          const ax = a[0] + dx * s;
-          const az = a[1] + dz * s;
-          const bx = a[0] + dx * e;
-          const bz = a[1] + dz * e;
-          b.quad(
-            [ax + nx * half, y, az + nz * half],
-            [bx + nx * half, y, bz + nz * half],
-            [bx - nx * half, y, bz - nz * half],
-            [ax - nx * half, y, az - nz * half],
-            color,
-            [0, 1, 0],
-          );
-        }
-        s += period;
+        if (e - s < 0.5) continue;
+        const ax = a[0] + dx * s, az = a[1] + dz * s;
+        const bx = a[0] + dx * e, bz = a[1] + dz * e;
+        b.tri([ax + nx * half, y, az + nz * half], [bx + nx * half, y, bz + nz * half], [bx - nx * half, y, bz - nz * half], color);
+        b.tri([ax + nx * half, y, az + nz * half], [bx - nx * half, y, bz - nz * half], [ax - nx * half, y, az - nz * half], color);
       }
-      carry = Math.max(0, s - segLen);
     }
   }
 
   private buildRoads(): void {
     const b = new GeoBuilder();
-    const ASPHALT = 0x424a53;
-    const ASPHALT_B = 0x48515a;
-    const EDGE = 0xdde3e8;
-    const DASH = 0xf1d36b;
-
+    const ASPHALT = 0x1c2142;
+    const EDGE = 0x39e6ff;
+    const DASH = 0xffd23f;
+    let ri = 0;
     for (const road of ROADS) {
       const hw = road.width / 2;
-      const color = road.bridge ? ASPHALT_B : ASPHALT;
-      this.ribbon(b, road.points, hw, 0.04, color);
-      if (road.width >= 13) {
-        // Randlinien
-        const off = hw - 0.55;
-        for (const sign of [-1, 1]) {
-          const edgePts: Vec2[] = [];
-          const pts = road.points;
-          for (let i = 0; i < pts.length; i++) {
-            const p = pts[i]!;
-            const prev = pts[Math.max(0, i - 1)]!;
-            const next = pts[Math.min(pts.length - 1, i + 1)]!;
-            let dx = next[0] - prev[0];
-            let dz = next[1] - prev[1];
-            const len = Math.hypot(dx, dz) || 1;
-            dx /= len;
-            dz /= len;
-            edgePts.push([p[0] - dz * off * sign, p[1] + dx * off * sign]);
-          }
-          this.ribbon(b, edgePts, 0.1, 0.052, EDGE);
+      this.ribbon(b, road.points, hw, 0.04, ASPHALT);
+      // Neon-Randlinien.
+      for (const sign of [-1, 1]) {
+        const edgePts: Vec2[] = [];
+        const pts = road.points;
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i]!;
+          const prev = pts[Math.max(0, i - 1)]!;
+          const next = pts[Math.min(pts.length - 1, i + 1)]!;
+          let dx = next[0] - prev[0];
+          let dz = next[1] - prev[1];
+          const len = Math.hypot(dx, dz) || 1;
+          dx /= len; dz /= len;
+          edgePts.push([p[0] - dz * (hw - 0.5) * sign, p[1] + dx * (hw - 0.5) * sign]);
         }
+        this.ribbon(b, edgePts, 0.12, 0.052, ri % 2 === 0 ? EDGE : 0xff4fd8);
       }
       this.dashes(b, road.points, 0.058, DASH);
+      ri++;
+    }
 
-      if (road.bridge) {
-        const a = road.points[0]!;
-        const c = road.points[road.points.length - 1]!;
-        const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
-        if (len > 1) {
-          const dx = (c[0] - a[0]) / len;
-          const dz = (c[1] - a[1]) / len;
-          const nx = -dz;
-          const nz = dx;
-          const ang = Math.atan2(dx, dz);
-          const cx = (a[0] + c[0]) / 2;
-          const cz = (a[1] + c[1]) / 2;
-          // Brückendeck (Seiten und Unterseite)
-          b.add(new THREE.BoxGeometry(road.width + 2.4, 1.3, len + 2.4), 0x7c838b, cx, -0.68, cz, 0, ang, 0);
-          // Brüstungen
-          for (const sign of [-1, 1]) {
-            const ox = nx * (hw + 0.7) * sign;
-            const oz = nz * (hw + 0.7) * sign;
-            b.add(new THREE.BoxGeometry(0.28, 0.5, len + 2.4), 0x9aa1a8, cx + ox, 0.6, cz + oz, 0, ang, 0);
-            b.add(new THREE.BoxGeometry(0.42, 0.14, len + 2.4), 0xc3c9cf, cx + ox, 0.92, cz + oz, 0, ang, 0);
-          }
+    // Zebrastreifen an den Ampeln.
+    for (const tl of TRAFFIC_LIGHTS) {
+      const white = 0xeaf6ff;
+      for (let s = -9; s <= 9; s += 2.4) {
+        // Quer über die Nord-Süd-Strasse (nördlich und südlich der Kreuzung).
+        for (const dz of [12.5, -12.5]) {
+          b.tri([tl.x + s - 0.55, 0.065, tl.z + dz - 1.6], [tl.x + s + 0.55, 0.065, tl.z + dz - 1.6], [tl.x + s + 0.55, 0.065, tl.z + dz + 1.6], white);
+          b.tri([tl.x + s - 0.55, 0.065, tl.z + dz - 1.6], [tl.x + s + 0.55, 0.065, tl.z + dz + 1.6], [tl.x + s - 0.55, 0.065, tl.z + dz + 1.6], white);
+        }
+        // Quer über die Ost-West-Strasse (westlich und östlich der Kreuzung).
+        for (const dx of [12.5, -12.5]) {
+          b.tri([tl.x + dx - 1.6, 0.065, tl.z + s - 0.55], [tl.x + dx + 1.6, 0.065, tl.z + s - 0.55], [tl.x + dx + 1.6, 0.065, tl.z + s + 0.55], white);
+          b.tri([tl.x + dx - 1.6, 0.065, tl.z + s - 0.55], [tl.x + dx + 1.6, 0.065, tl.z + s + 0.55], [tl.x + dx - 1.6, 0.065, tl.z + s + 0.55], white);
         }
       }
     }
@@ -603,8 +403,8 @@ export class City {
       b.build(),
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: 0.9,
-        metalness: 0.02,
+        roughness: 0.86,
+        metalness: 0.08,
         polygonOffset: true,
         polygonOffsetFactor: -3,
         polygonOffsetUnits: -6,
@@ -615,46 +415,30 @@ export class City {
     this.group.add(mesh);
   }
 
-  // ------------------------------------------------------------ Gleisfeld
-
-  private buildRail(): void {
-    const b = new GeoBuilder();
-    // Schotterbett nördlich des HB
-    b.quad([-58, 0.025, -400], [-58, 0.025, -150], [12, 0.025, -150], [12, 0.025, -400], 0x5f5c57, [0, 1, 0]);
-    // 6 Gleise
-    for (let k = 0; k < 6; k++) {
-      const xc = -46 + k * 9.6;
-      for (const sx of [-0.75, 0.75]) {
-        b.box(xc + sx - 0.08, xc + sx + 0.08, 0.02, 0.16, -400, -150, 0x8a9097);
+  private buildTrafficLights(): void {
+    const o = this.opaque;
+    const n = this.glow;
+    for (const tl of TRAFFIC_LIGHTS) {
+      for (const [dx, dz] of [[-11.5, -11.5], [11.5, -11.5], [-11.5, 11.5], [11.5, 11.5]] as Array<[number, number]>) {
+        const x = tl.x + dx;
+        const z = tl.z + dz;
+        o.cyl(x, 0, z, 0.11, 0.14, 4.6, 6, 0x20243a);
+        o.box(x - 0.3, x + 0.3, 4.2, 5.2, z - 0.18, z + 0.18, 0x14182a);
+        n.box(x - 0.2, x + 0.2, 4.35, 4.65, z - 0.22, z + 0.22, 0xff3b5c);
+        n.box(x - 0.2, x + 0.2, 4.75, 5.05, z - 0.22, z + 0.22, 0x4dff88);
       }
     }
-    // Ein paar Signalmasten
-    for (let k = 0; k < 6; k++) {
-      b.cyl(-46 + k * 9.6 + 4.8, 0, -160, 0.09, 0.12, 5.5, 6, 0x3a4048);
-    }
-    const mesh = new THREE.Mesh(
-      b.build(),
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.6,
-        metalness: 0.35,
-        polygonOffset: true,
-        polygonOffsetFactor: -3,
-        polygonOffsetUnits: -6,
-      }),
-    );
-    mesh.name = 'CityRails';
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
   }
 
+  // ------------------------------------------------------------ Zug-Gleise
+
   private buildTrainRails(): void {
-    const b = new GeoBuilder();
-    const RAIL = 0x8a9097;
-    const TIE = 0x5f5c57;
-    const BED = 0x6b6660;
+    const o = this.opaque;
+    const n = this.glow;
+    const RAIL = 0xa8b6d8;
+    const TIE = 0x40395f;
+    const BED = 0x2a2548;
     for (const track of TRAIN_TRACKS) {
-      // Schotterbett
       for (let i = 0; i < track.length; i++) {
         const a = track[i]!;
         const c = track[(i + 1) % track.length]!;
@@ -665,228 +449,86 @@ export class City {
         const ang = Math.atan2(dx, dz);
         const cx = (a[0] + c[0]) / 2;
         const cz = (a[1] + c[1]) / 2;
-        b.add(new THREE.BoxGeometry(3.2, 0.12, len + 0.2), BED, cx, 0.02, cz, 0, ang, 0);
-      }
-      // Schienen (links/rechts) und Schwellen
-      for (let i = 0; i < track.length; i++) {
-        const p = track[i]!;
-        const next = track[(i + 1) % track.length]!;
-        const dx = next[0] - p[0];
-        const dz = next[1] - p[1];
-        const len = Math.hypot(dx, dz);
-        if (len < 0.1) continue;
-        const ang = Math.atan2(dx, dz);
+        o.add(new THREE.BoxGeometry(3.6, 0.14, len + 0.3), BED, cx, 0.02, cz, 0, ang, 0);
+        // Schwellen.
+        const count = Math.max(1, Math.floor(len / 3));
+        for (let k = 0; k < count; k++) {
+          const t = (k + 0.5) / count;
+          const px = a[0] + dx * t;
+          const pz = a[1] + dz * t;
+          o.add(new THREE.BoxGeometry(3.2, 0.12, 0.36), TIE, px, 0.1, pz, 0, ang, 0);
+        }
         const nx = -dz / len;
         const nz = dx / len;
-        for (let s = 0; s < len; s += 2.2) {
-          const px = p[0] + (dx / len) * s;
-          const pz = p[1] + (dz / len) * s;
-          b.add(new THREE.BoxGeometry(3.0, 0.12, 0.35), TIE, px, 0.1, pz, 0, ang, 0);
-        }
-        // Schienen als durchgehende Boxen pro Segment
         for (const sign of [-1, 1]) {
-          const ox = nx * 0.75 * sign;
-          const oz = nz * 0.75 * sign;
-          const cx = (p[0] + next[0]) / 2 + ox;
-          const cz = (p[1] + next[1]) / 2 + oz;
-          b.add(new THREE.BoxGeometry(0.14, 0.14, len + 0.2), RAIL, cx, 0.18, cz, 0, ang, 0);
+          const ox = nx * 0.8 * sign;
+          const oz = nz * 0.8 * sign;
+          o.add(new THREE.BoxGeometry(0.16, 0.16, len + 0.3), RAIL, cx + ox, 0.2, cz + oz, 0, ang, 0);
         }
+        // Leuchtstreifen neben dem Gleis.
+        n.add(new THREE.BoxGeometry(0.1, 0.05, len + 0.2), 0x35e6ff, cx + nx * 1.9, 0.1, cz + nz * 1.9, 0, ang, 0);
       }
     }
-    const mesh = new THREE.Mesh(
-      b.build(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 }),
-    );
-    mesh.name = 'TrainRails';
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
   }
 
-  private buildTunnels(): void {
-    // Tunnel an den Streckenenden: Züge verschwinden darin.
-    const tracks = [
-      { z: -320 },
-      { z: -200 },
-    ];
-    const tunnelMat = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.95, metalness: 0.05 });
-    for (const tr of tracks) {
-      for (const x of [-600, 600]) {
-        const g = new THREE.BoxGeometry(14, 8, 18);
-        const m = new THREE.Mesh(g, tunnelMat);
-        m.position.set(x, 4, tr.z);
-        m.name = 'Tunnel';
-        m.receiveShadow = true;
-        this.group.add(m);
-        // Portal (heller Ring)
-        const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(6, 0.6, 8, 24),
-          new THREE.MeshStandardMaterial({ color: 0x5a6068, roughness: 0.6, metalness: 0.4 }),
-        );
-        ring.position.set(x, 4, tr.z);
-        ring.rotation.y = Math.PI / 2;
-        this.group.add(ring);
-      }
-    }
-  }
+  // ------------------------------------------------------------ Flughafen
 
   private buildAirport(): void {
-    const AP = { x0: 260, x1: 560, z0: 180, z1: 460 };
-    const concrete = new THREE.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.9, metalness: 0.05 });
-    const terminalMat = new THREE.MeshStandardMaterial({ color: 0xc9d0d8, roughness: 0.6, metalness: 0.2 });
-    const hangarMat = new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.7, metalness: 0.3 });
-    const markMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    const o = this.opaque;
+    const g = this.glass;
+    const n = this.glow;
+    const AP = AIRPORT;
+    const cx = (AP.x0 + AP.x1) / 2;
 
-    // Start-/Landebahn
-    const runway = new THREE.Mesh(
-      new THREE.BoxGeometry(AP.x1 - AP.x0 - 80, 0.3, AP.z1 - AP.z0 - 120),
-      concrete,
-    );
-    runway.position.set((AP.x0 + AP.x1) / 2, 0.15, (AP.z0 + AP.z1) / 2);
-    runway.name = 'Runway';
-    runway.receiveShadow = true;
-    this.group.add(runway);
+    // Bodenplatte des Flughafens.
+    o.box(AP.x0, AP.x1, 0.0, 0.16, AP.z0, AP.z1, 0x242b55);
 
-    // Mittellinie
-    const centerLine = new THREE.Mesh(new THREE.BoxGeometry(2, 0.05, AP.z1 - AP.z0 - 140), markMat);
-    centerLine.position.set((AP.x0 + AP.x1) / 2, 0.32, (AP.z0 + AP.z1) / 2);
-    this.group.add(centerLine);
+    // Start-/Landebahn (Nord-Süd) mit Neonmarkierung.
+    const rwX0 = AP.x1 - 112;
+    const rwX1 = AP.x1 - 34;
+    const rwZ0 = AP.z0 + 30;
+    const rwZ1 = AP.z1 - 16;
+    o.box(rwX0, rwX1, 0.16, 0.34, rwZ0, rwZ1, 0x151a36);
+    for (let z = rwZ0 + 8; z < rwZ1 - 8; z += 14) {
+      n.box(cx - 0.45, cx + 0.45, 0.35, 0.4, z, z + 6, 0x9ff6ff);
+    }
+    for (let z = rwZ0 + 3; z < rwZ1 - 3; z += 9) {
+      n.box(rwX0 + 2, rwX0 + 3, 0.35, 0.42, z, z + 3, 0xff4fd8);
+      n.box(rwX1 - 3, rwX1 - 2, 0.35, 0.42, z, z + 3, 0xff4fd8);
+    }
 
-    // Terminal
-    const terminal = new THREE.Mesh(new THREE.BoxGeometry(60, 14, 120), terminalMat);
-    terminal.position.set(AP.x0 + 30, 7, AP.z0 + 160);
-    terminal.name = 'Terminal';
-    terminal.castShadow = true;
-    terminal.receiveShadow = true;
-    this.group.add(terminal);
+    // Terminal (Glasfassade, farbiges Dach).
+    o.box(552, 624, 0, 15, 430, 650, 0x3a3f7c);
+    g.box(553, 623, 1.5, 13.5, 431, 649, 0x4f7fe0);
+    n.box(551, 625, 14.6, 16.0, 429, 651, 0x39e6ff);
+    for (let z = 450; z < 640; z += 26) {
+      n.box(624, 625, 3, 10, z, z + 12, 0xfff0a0);
+    }
 
-    // Hangars
+    // Kontrollturm.
+    o.cyl(581, 0, 371, 4.6, 6.2, 26, 12, 0x3b3a78);
+    g.cyl(581, 26, 371, 6.4, 5.2, 8, 12, 0x4f8fe8);
+    o.cyl(581, 34, 371, 7.4, 7.4, 1.6, 12, 0x23274d);
+    n.cyl(581, 35.6, 371, 6.6, 6.6, 1.2, 12, 0x35e6ff);
+    o.cyl(581, 36.8, 371, 0.2, 0.5, 11, 6, 0xff5ad6);
+
+    // Hangars mit leuchtenden Toren.
+    for (const z0 of [372, 434]) {
+      o.box(668, 748, 0, 14, z0, z0 + 52, 0x30336a);
+      n.box(667, 669, 2, 12, z0 + 6, z0 + 46, 0xffd23f);
+      o.box(668, 748, 14, 15, z0, z0 + 52, 0x5050a0);
+      n.box(668, 748, 14.8, 15.4, z0, z0 + 0.8, 0x39e6ff);
+    }
+
+    // Helipads im Süden des Flughafens.
     for (let i = 0; i < 3; i++) {
-      const h = new THREE.Mesh(new THREE.BoxGeometry(60, 12, 80), hangarMat);
-      h.position.set(AP.x1 - 50, 6, AP.z0 + 80 + i * 90);
-      h.name = 'Hangar';
-      h.castShadow = true;
-      h.receiveShadow = true;
-      this.group.add(h);
+      const hx = 562 + i * 34;
+      const hz = 692;
+      n.cyl(hx, 0.17, hz, 7.5, 7.5, 0.12, 24, 0x2fe0ff);
+      o.cyl(hx, 0.29, hz, 6.6, 6.6, 0.05, 24, 0x1b2045);
+      n.box(hx - 2.8, hx - 1.9, 0.35, 0.42, hz - 3, hz + 3, 0xffffff);
+      n.box(hx + 1.9, hx + 2.8, 0.35, 0.42, hz - 3, hz + 3, 0xffffff);
+      n.box(hx - 1.9, hx + 1.9, 0.35, 0.42, hz - 0.5, hz + 0.5, 0xffffff);
     }
-
-    // Rollweg zum Terminal
-    const taxi = new THREE.Mesh(new THREE.BoxGeometry(20, 0.25, AP.z1 - AP.z0 - 140), concrete);
-    taxi.position.set(AP.x0 + 140, 0.12, (AP.z0 + AP.z1) / 2);
-    taxi.name = 'Taxiway';
-    taxi.receiveShadow = true;
-    this.group.add(taxi);
-
-    // Kontrollturm
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(6, 8, 32, 12), terminalMat);
-    tower.position.set(AP.x0 + 100, 16, AP.z0 + 40);
-    tower.name = 'ControlTower';
-    tower.castShadow = true;
-    tower.receiveShadow = true;
-    this.group.add(tower);
-    const cab = new THREE.Mesh(new THREE.CylinderGeometry(10, 6, 8, 12), terminalMat);
-    cab.position.set(AP.x0 + 100, 36, AP.z0 + 40);
-    cab.name = 'ControlCab';
-    cab.castShadow = true;
-    this.group.add(cab);
-
-    // Helikopter-Landeplätze
-    for (let i = 0; i < 4; i++) {
-      const pad = new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 0.3, 24), concrete);
-      pad.position.set(AP.x0 + 95 + i * 40, 0.15, AP.z1 - 65);
-      pad.name = 'HeliPad';
-      pad.receiveShadow = true;
-      this.group.add(pad);
-      const hMark = new THREE.Mesh(new THREE.BoxGeometry(14, 0.05, 2), markMat);
-      hMark.position.set(AP.x0 + 95 + i * 40, 0.32, AP.z1 - 65);
-      hMark.rotation.y = Math.PI / 4;
-      this.group.add(hMark);
-    }
-  }
-
-  // ------------------------------------------------------------ Brunnen
-
-  private buildMarkers(): void {
-    const b = this.opaque;
-    const glow = this.glow;
-    const spots: Array<[number, number, number]> = [
-      [21, 27, 3.0], // Lindenhof
-      [78, 146, 3.4], // Bellevue
-      [2, 84, 2.4], // Paradeplatz
-    ];
-    for (const [x, z, r] of spots) {
-      b.cyl(x, 0.03, z, r, r + 0.25, 0.85, 18, 0xa9a69c);
-      b.add(new THREE.CircleGeometry(r - 0.35, 18), 0x58b6d6, x, 0.9, z, -Math.PI / 2, 0, 0);
-      glow.cyl(x, 0.88, z, r + 0.02, r + 0.02, 0.06, 18, 0x36e6ff);
-    }
-  }
-
-  // ------------------------------------------------------------ Laternen
-
-  private buildLights(): void {
-    const geo = new GeoBuilder();
-    geo.cyl(0, 0, 0, 0.09, 0.14, 7.2, 6, 0xffffff);
-    geo.box(0, 1.0, 6.95, 7.06, -0.06, 0.06, 0xffffff);
-    geo.box(0.7, 1.25, 6.82, 6.96, -0.16, 0.16, 0xffffff);
-
-    const MAX_LIGHTS = 320;
-    const mesh = new THREE.InstancedMesh(
-      geo.build(),
-      new THREE.MeshStandardMaterial({ color: 0x2f363d, roughness: 0.5, metalness: 0.4, emissive: 0x9fd8ff, emissiveIntensity: 0.25 }),
-      MAX_LIGHTS,
-    );
-    mesh.name = 'StreetLights';
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
-
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const p = new THREE.Vector3();
-    const s = new THREE.Vector3(1, 1, 1);
-    const up = new THREE.Vector3(0, 1, 0);
-    let count = 0;
-
-    for (const road of ROADS) {
-      if (road.bridge) continue;
-      const spacing = 34;
-      let side = 1;
-      let carry = spacing / 2;
-      const off = road.width / 2 + 0.9;
-      for (let i = 0; i < road.points.length - 1 && count < MAX_LIGHTS; i++) {
-        const a = road.points[i]!;
-        const c = road.points[i + 1]!;
-        const segLen = Math.hypot(c[0] - a[0], c[1] - a[1]);
-        if (segLen < 1e-3) continue;
-        const dx = (c[0] - a[0]) / segLen;
-        const dz = (c[1] - a[1]) / segLen;
-        const nx = -dz;
-        const nz = dx;
-        let t = carry;
-        while (t < segLen && count < MAX_LIGHTS) {
-          const px = a[0] + dx * t + nx * off * side;
-          const pz = a[1] + dz * t + nz * off * side;
-          // Lampe zeigt zur Strasse (lokale +X-Achse → -n*side)
-          const wx = -nx * side;
-          const wz = -nz * side;
-          const ry = Math.atan2(-wz, wx);
-          if (!isWater(px, pz)) {
-            p.set(px, 0, pz);
-            q.setFromAxisAngle(up, ry);
-            m.compose(p, q, s);
-            mesh.setMatrixAt(count, m);
-            count++;
-          }
-          side = -side;
-          t += spacing;
-        }
-        carry = Math.max(0, t - segLen);
-      }
-    }
-
-    this.lightTotal = count;
-    mesh.count = count;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
-    this.lights = mesh;
-    this.group.add(mesh);
   }
 }

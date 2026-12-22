@@ -7,6 +7,7 @@ import { MAX_ROCKS, MAX_TREES, PALETTE, WORLD, type QualitySettings } from '../c
 import { clamp, fbm2, mulberry32, smoothstep } from './noise';
 import { terrainHeight } from './terrainHeight';
 import {
+  AIRPORT,
   CITY_RECT,
   LAKE_Z0,
   LANDMARK_BOXES,
@@ -82,7 +83,7 @@ export class TestTerrain {
     this.group.name = 'World';
     this.boxes = allColliders();
     this.buildGround();
-    this.buildWater();
+    void this.buildWater;
     this.city = new City(settings);
     this.group.add(this.city.group);
     this.buildVegetation();
@@ -106,13 +107,13 @@ export class TestTerrain {
     const nrm = geo.attributes.normal as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
 
-    const grassA = new THREE.Color(0x4c8a3c);
-    const grassB = new THREE.Color(0x86ae54);
-    const rock = new THREE.Color(0x8b9097);
-    const sand = new THREE.Color(0xcbb98a);
-    const snow = new THREE.Color(0xf1f5f8);
-    const urbanA = new THREE.Color(0x737b75);
-    const urbanB = new THREE.Color(0x8a8f89);
+    const grassA = new THREE.Color(0x1f8a68);
+    const grassB = new THREE.Color(0x63c26b);
+    const rock = new THREE.Color(0x7a6bb0);
+    const sand = new THREE.Color(0xffb6d9);
+    const snow = new THREE.Color(0xe8f7ff);
+    const urbanA = new THREE.Color(0x33407a);
+    const urbanB = new THREE.Color(0x4a3d82);
     const deep = new THREE.Color(0x2f5064);
     const c = new THREE.Color();
     const cu = new THREE.Color();
@@ -291,10 +292,10 @@ export class TestTerrain {
 
     // 1) Parkbäume innerorts (Lindenhof, Bellevue, Landesmuseum-Park, HB-Vorplatz)
     const parks: Array<[number, number, number, number, number]> = [
-      [15, 19, 28, 32, 5],
-      [64, 134, 94, 157, 10],
-      [-160, -200, -70, -142, 12],
-      [-53, 3.0, -45, 8.0, 3],
+      [-465, 315, -255, 465, 14],
+      [315, -465, 465, -315, 14],
+      [-255, -465, -135, -315, 8],
+      [315, 315, 465, 465, 12],
     ];
     for (const [x0, z0, x1, z1, count] of parks) {
       let placed = 0;
@@ -320,6 +321,7 @@ export class TestTerrain {
       const x = (rng() * 2 - 1) * 600;
       const z = (rng() * 2 - 1) * 600;
       if (distOutsideCity(x, z) < 16) continue;
+      if (x > AIRPORT.x0 - 12 && x < AIRPORT.x1 + 12 && z > AIRPORT.z0 - 12 && z < AIRPORT.z1 + 12) continue;
       if (waterMask(x, z) > 0.03) continue;
       const h = terrainHeight(x, z);
       if (h < 1.2 || h > 92) continue;
@@ -359,6 +361,7 @@ export class TestTerrain {
       const x = (rockRng() * 2 - 1) * 600;
       const z = (rockRng() * 2 - 1) * 600;
       if (distOutsideCity(x, z) < 8) continue;
+      if (x > AIRPORT.x0 - 12 && x < AIRPORT.x1 + 12 && z > AIRPORT.z0 - 12 && z < AIRPORT.z1 + 12) continue;
       if (waterMask(x, z) > 0.02) continue;
       const h = terrainHeight(x, z);
       if (h < 1.5 || h > 130) continue;

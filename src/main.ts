@@ -33,6 +33,7 @@ const api = {
   trains: (): Array<{ x: number; y: number; z: number; yaw: number }> => game.trainPositions(),
   wallet: (): { money: number; weapon: string; ammo: number; weaponName: string } => game.walletInfo(),
   fire: (): boolean => game.fireFromApi(),
+  crime: (stars = 1): boolean => game.crimeFromApi(stars),
 };
 
 declare global {

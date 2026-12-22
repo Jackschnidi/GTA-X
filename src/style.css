@@ -284,6 +284,36 @@ kbd {
   font-size: 11.5px;
 }
 
+#wanted {
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 190px;
+  text-align: center;
+  font-size: 14px;
+}
+
+#wanted[hidden] {
+  display: none;
+}
+
+#wanted-stars {
+  font-size: 24px;
+  letter-spacing: 0.12em;
+  color: #ffd23f;
+  text-shadow: 0 0 10px rgba(255, 210, 63, 0.75);
+}
+
+#wanted.searching #wanted-stars {
+  color: #9fb3c6;
+  text-shadow: none;
+  animation: wanted-blink 0.7s steps(2, start) infinite;
+}
+
+@keyframes wanted-blink {
+  to { opacity: 0.35; }
+}
+
 #vehicle {
   right: 14px;
   bottom: 14px;
@@ -294,6 +324,7 @@ kbd {
 #wallet {
   right: 14px;
   bottom: 126px;
+  min-width: 190px;
   min-width: 190px;
   font-variant-numeric: tabular-nums;
 }

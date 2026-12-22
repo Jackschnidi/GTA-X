@@ -18,7 +18,7 @@ const TUNNEL_LEN = 0; // Züge bleiben auf der geschlossenen Runde sichtbar
 const TRAIN_SPEED = 18;
 const CARS_PER_TRAIN = 4;
 const CAR_SPACING = 12.0;
-const MODEL_URL = '/models/high-speed-train.glb';
+const MODEL_URL = './models/high-speed-train.glb';
 const MODEL_SCALE = 0.62;
 
 interface PathSample {

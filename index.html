@@ -23,21 +23,27 @@
     <!-- Titel oben rechts -->
     <header id="badge" class="panel">
       <span class="badge-title">ELDORADO</span>
-      <span class="badge-sub">Meilenstein 3 · Stadt Zürich 2090</span>
+      <span class="badge-sub">Futuristische Metropole · El Dorado 2090</span>
     </header>
 
     <!-- Steuerung unten links -->
     <section id="controls" class="panel" aria-label="Steuerung">
       <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Laufen · <kbd>Shift</kbd> Rennen · <kbd>Leertaste</kbd> Springen</div>
       <div><kbd>Maus</kbd> Kamera · <kbd>Rad</kbd> Zoom · <kbd>E</kbd> Laden / Ein-/Aussteigen · <kbd>F</kbd> Flugmodus</div>
-      <div><kbd>Linksklick</kbd> Schiessen (mit gekaufter Waffe)</div>
-      <div class="ctrl-dim">Auto: <kbd>W</kbd><kbd>S</kbd> Gas/Bremse · <kbd>A</kbd><kbd>D</kbd> Lenken · <kbd>Space</kbd> Handbremse · <kbd>Shift</kbd> Boost</div>
+      <div><kbd>Linksklick</kbd> Schiessen (mit Waffe) · <kbd>Q</kbd> Schlagen (ohne Waffe) · <kbd>G</kbd> Waffe holstern</div>
+      <div class="ctrl-dim">Auto/Flugauto/Heli/Flugzeug: <kbd>E</kbd> Einsteigen · <kbd>F</kbd> Starten/Landen · <kbd>W</kbd><kbd>S</kbd> Gas/Bremse · <kbd>A</kbd><kbd>D</kbd> Lenken · <kbd>Space</kbd> Handbremse · <kbd>Shift</kbd> Boost</div>
       <div class="ctrl-dim">Flug: <kbd>Maus</kbd> Flugrichtung · <kbd>W</kbd><kbd>S</kbd> Schub · <kbd>A</kbd><kbd>D</kbd> Rolle · <kbd>Shift</kbd> Boost</div>
       <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Grafikstufe</div>
     </section>
 
+    <!-- Fahndungssterne oben mittig -->
+    <section id="wanted" class="panel" aria-label="Fahndung" hidden>
+      <span class="dim">Fahndung</span> <b id="wanted-stars">☆☆☆☆☆</b>
+    </section>
+
     <!-- Geld und Waffe unten rechts (über dem Fahrzeug-Panel) -->
     <section id="wallet" class="panel" aria-label="Geld und Waffe">
+      <div class="stats-row"><span class="dim">Leben</span><b id="pi-health">100</b></div>
       <div class="stats-row"><span class="dim">Geld</span><b id="pi-money">250 CHF</b></div>
       <div class="stats-row"><span class="dim">Waffe</span><b id="pi-weapon">–</b></div>
     </section>

@@ -26,6 +26,9 @@ export interface HudState {
   renderScale: number;
   vehicle: HudVehicleState;
   wallet: { money: number; weapon: string; ammo: number };
+  health: number;
+  wanted: number;
+  wantedSeen: boolean;
   prompt: string;
 }
 
@@ -54,6 +57,9 @@ export class Hud {
   private readonly vehAlt = byId<HTMLElement>('veh-alt');
   private readonly piMoney = byId<HTMLElement>('pi-money');
   private readonly piWeapon = byId<HTMLElement>('pi-weapon');
+  private readonly piHealth = byId<HTMLElement>('pi-health');
+  private readonly wantedPanel = byId<HTMLElement>('wanted');
+  private readonly wantedStars = byId<HTMLElement>('wanted-stars');
   private readonly promptEl = byId<HTMLDivElement>('prompt');
 
   private readonly overlay = byId<HTMLDivElement>('overlay');
@@ -138,7 +144,13 @@ export class Hud {
       this.vehAlt.textContent = `${Math.round(v.altitude)} m`;
     }
     this.piMoney.textContent = `${state.wallet.money} CHF`;
+    this.piHealth.textContent = `${Math.round(state.health)}`;
     this.piWeapon.textContent = state.wallet.weapon === '–' ? '–' : `${state.wallet.weapon} · ${state.wallet.ammo}`;
+    this.wantedPanel.hidden = state.wanted <= 0;
+    this.wantedPanel.classList.toggle('searching', state.wanted > 0 && !state.wantedSeen);
+    if (state.wanted > 0) {
+      this.wantedStars.textContent = '★'.repeat(state.wanted) + '☆'.repeat(Math.max(0, 5 - state.wanted));
+    }
     this.promptEl.hidden = state.prompt === '';
     if (state.prompt !== '') this.promptEl.textContent = state.prompt;
   }

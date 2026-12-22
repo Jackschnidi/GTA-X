@@ -4,6 +4,7 @@
 import * as THREE from 'three/webgpu';
 import { WORLD } from '../core/config';
 import type { TestTerrain } from '../world/TestTerrain';
+import { PLAYER_SPAWN } from '../world/cityLayout';
 
 export interface PlayerInput {
   moveX: number;
@@ -26,8 +27,8 @@ const AIR_ACCEL = 14;
 const COYOTE_TIME = 0.12;
 const JUMP_BUFFER = 0.12;
 
-const SPAWN_X = 80;
-const SPAWN_Z = -190;
+const SPAWN_X = PLAYER_SPAWN.x;
+const SPAWN_Z = PLAYER_SPAWN.z;
 
 function wrapAngle(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -153,7 +154,7 @@ export class Player {
     this.health = this.maxHealth;
     this.position.set(SPAWN_X, terrain.supportHeightAt(SPAWN_X, SPAWN_Z, RADIUS, 100, 0), SPAWN_Z);
     this.velocity.set(0, 0, 0);
-    this.yaw = Math.PI;
+    this.yaw = PLAYER_SPAWN.yaw;
     this.onGround = true;
     this.horizontalSpeed = 0;
     this.coyote = 0;

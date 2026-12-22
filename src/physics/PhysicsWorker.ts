@@ -54,7 +54,8 @@ const FLIGHT_DRAG = 0.32;
 const FLIGHT_GRIP = 3.2;
 const FLIGHT_MAX_PITCH_UP = 0.85;
 const FLIGHT_MAX_PITCH_DOWN = -0.95;
-const TAKEOFF_KICK = 6.5; // m/s nach oben beim Abheben
+const TAKEOFF_KICK = 7.5; // m/s nach oben beim Abheben
+const TAKEOFF_ASSIST = 1.6; // s sanftes Schweben nach dem Start
 
 const WORLD_LIMIT = WORLD.playHalfSize + 6;
 
@@ -150,6 +151,7 @@ let flightPitch = 0;
 let flightRoll = 0;
 let lastFlightYaw = 0;
 let thrustVisual = 0;
+let takeoffAssist = 0;
 
 let seq = 0;
 let acc = 0;
@@ -323,9 +325,10 @@ function enterFlight(): void {
     vehicle.setWheelBrake(i, 0);
     vehicle.setWheelSteering(i, 0);
   }
-  // Abheben: Schub nach oben.
+  // Senkrecht abheben: sanfter Schub nach oben und kurze Schwebehilfe.
   const lv = chassis.linvel();
   chassis.setLinvel({ x: lv.x, y: Math.max(lv.y, 0) + TAKEOFF_KICK, z: lv.z }, true);
+  takeoffAssist = TAKEOFF_ASSIST;
 }
 
 function enterCar(): void {
@@ -342,6 +345,7 @@ function enterCar(): void {
   chassis.setLinvel({ x: lv.x, y: Math.min(lv.y, 0), z: lv.z }, true);
   steer = 0;
   thrustVisual = 0;
+  takeoffAssist = 0;
   for (let i = 0; i < 4; i++) {
     vehicle.setWheelSteering(i, 0);
     vehicle.setWheelEngineForce(i, 0);
@@ -492,8 +496,18 @@ function stepFlight(dt: number): void {
   vy -= (vy - fwd.y * along) * k;
   vz -= (vz - fwd.z * along) * k;
 
-  // Schwerkraft und Auftrieb für mehr Realismus.
+  // Schwerkraft und Auftrieb. Beim senkrechten Start hilft ein kurzer Schub.
+  const hover = Math.abs(fwd.y) < 0.16 ? 1 : 0;
+  if (takeoffAssist > 0) {
+    takeoffAssist = Math.max(0, takeoffAssist - dt);
+    vy += 9.5 * dt;
+  }
   vy += (GRAVITY * 0.35 + Math.max(0, fwd.y) * speed * 0.45) * dt;
+  // Schwebende Autos halten im waagrechten Flug die Höhe.
+  if (hover && takeoffAssist <= 0) {
+    vy += 4.375 * dt;
+    if (Math.abs(throttle) < 0.05) vy *= Math.exp(-dt * 1.8);
+  }
 
   chassis.setLinvel({ x: vx, y: vy, z: vz }, true);
 }

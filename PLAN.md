@@ -1,10 +1,25 @@
 # ElDorado – Plan, Architektur und Risiken
 
 ElDorado ist ein originales Third-Person-Open-World-Spiel im Browser. Die Stadt ist
-fiktiv, spielt im Jahr 2090 und ist von Zürich inspiriert (Fluss aus einem See,
-Brücken, Altstadt, Hausberg mit Aussichtsturm, modernes Viertel, grosser Bahnhof,
-blau-weisse Schwebetrams). Alle Namen, Figuren, Logos, Karten und Assets sind
-erfunden oder prozedural erzeugt.
+eine komplett neu gebaute, fiktive futuristische Metropole im Jahr 2090: grosses
+Raster aus Neon-Strassen, farbige Hochhäuser und Wohnblöcke, Plätze, Parks,
+Flughafen im Südosten, Zug-Gleisrunde um die Stadt und Fussgänger auf Gehsteigen.
+Alle Namen, Figuren, Logos, Karten und Assets sind erfunden oder prozedural erzeugt.
+
+## 0. Aktueller Meilenstein: Komplette futuristische Stadt & Gameplay
+
+- [x] Städtelayout ohne Zürich-Bezug neu gebaut (Rasterstrassen, 64 Blöcke, 339 Gebäude).
+- [x] Farbige Gebäude, Neonbänder, Gehsteige, Zebrastreifen, Ampeln, Parks und zwei Plätze.
+- [x] Flughafen mit Terminal, Kontrollturm, Hangars, Landebahn und Helipads.
+- [x] Zug fährt nur auf der Gleisrunde rund um die Stadt; Gleise und Zug teilen den Pfad.
+- [x] Verkehr: Autos nur auf Strassen, Flugautos/Helis/Flugzeuge in der Luft.
+- [x] Jedes Fahrzeug ist einstiegbar: Auto, Flugauto, Helikopter, Flugzeug (auch geparkt am Flughafen).
+- [x] Flugmodus mit senkrechtem Start, Schwebehilfe und Landung.
+- [x] Waffenladen mit Pistole (2 Schüsse), Gewehr (1 Schuss) und Munition.
+- [x] NPCs: 3 Schläge, 2 Pistolenschüsse oder 1 Gewehrschuss; tot fallen und nach 5 s despawnen; wehren sich oder fliehen.
+- [x] Spieler verliert Leben durch Autos, Schläge und Polizeischüsse.
+- [x] Polizei mit GTA-Fahndungssystem: 1–5 Sterne, kumulative Verbrechen, Polizei rückt an, Sterne sinken nach ungesehener Flucht.
+- [x] Kollisionen und Modelle auf gemeinsamen Daten geprüft (Gebäude, Wahrzeichen, Flughafen, Shops, Gleise).
 
 ## 1. Technik-Stack
 

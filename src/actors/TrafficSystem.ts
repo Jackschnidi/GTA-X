@@ -4,6 +4,7 @@
 
 import * as THREE from 'three/webgpu';
 import {
+  AIRPORT,
   AIR_LOOPS,
   GROUND_LOOPS,
   HELI_LOOPS,
@@ -17,14 +18,35 @@ import {
 } from '../world/cityLayout';
 import { mulberry32 } from '../world/noise';
 
+export type TrafficKind = 'car' | 'aircar' | 'heli' | 'plane';
+
 export interface TrafficHit {
   x: number;
   y: number;
   z: number;
-  kind: 'car' | 'aircar' | 'heli' | 'plane';
+  kind: TrafficKind;
 }
 
-const STUN_MS = 5000;
+export interface NearbyVehicle {
+  kind: TrafficKind;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  index: number;
+}
+
+interface ParkedVehicle {
+  kind: 'heli' | 'plane';
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  stunUntil: number;
+  mesh: THREE.Mesh;
+}
+
+const STUN_MS = 12000;
 const CARS_PER_LOOP = 5;
 const AIR_CARS_PER_LOOP = 5;
 const CAR_LANE = 2.7;
@@ -320,6 +342,7 @@ export class TrafficSystem {
   private readonly airCars: AirCar[] = [];
   private readonly helis: Heli[] = [];
   private readonly planes: Plane[] = [];
+  private readonly parked: ParkedVehicle[] = [];
 
   private readonly carMesh: THREE.InstancedMesh;
   private readonly airCarMesh: THREE.InstancedMesh;
@@ -444,6 +467,25 @@ export class TrafficSystem {
       this.planeMesh.setColorAt(i, col.setHex(i === 0 ? 0xffffff : 0xeef2f6));
     }
 
+    // --- Geparkte Helikopter und Flugzeuge am Flughafen (zum Einsteigen).
+    const parkDefs: Array<{ kind: 'heli' | 'plane'; x: number; y: number; z: number; yaw: number }> = [
+      { kind: 'heli', x: AIRPORT.x0 + 22, y: 1.4, z: AIRPORT.z1 - 63, yaw: 0 },
+      { kind: 'heli', x: AIRPORT.x0 + 56, y: 1.4, z: AIRPORT.z1 - 63, yaw: 0 },
+      { kind: 'plane', x: AIRPORT.x1 - 73, y: 2.3, z: AIRPORT.z0 + 180, yaw: 0 },
+    ];
+    for (const d of parkDefs) {
+      const geo = d.kind === 'heli' ? buildHeliBodyGeometry() : buildPlaneGeometry();
+      const mesh = new THREE.Mesh(geo, d.kind === 'heli' ? heliMat : planeMat);
+      mesh.position.set(d.x, d.y, d.z);
+      mesh.rotation.y = d.yaw;
+      mesh.castShadow = true;
+      mesh.name = d.kind === 'heli' ? 'ParkedHeli' : 'ParkedPlane';
+      this.group.add(mesh);
+      const holder: ParkedVehicle = { ...d, stunUntil: 0, mesh };
+      this.parked.push(holder);
+      this.targets.push({ kind: d.kind, radius: d.kind === 'heli' ? 4.5 : 9, pos: () => [holder.x, holder.y + 0.4, holder.z], holder });
+    }
+
     const meshes: Array<[THREE.InstancedMesh, string]> = [
       [this.carMesh, 'TrafficCars'],
       [this.airCarMesh, 'TrafficAirCars'],
@@ -466,6 +508,65 @@ export class TrafficSystem {
 
   get counts(): { cars: number; airCars: number; helis: number; planes: number } {
     return { cars: this.cars.length, airCars: this.airCars.length, helis: this.helis.length, planes: this.planes.length };
+  }
+
+  /** Nächstes beliebiges Fahrzeug (Auto, Flugauto, Heli, Flugzeug) in Reichweite. */
+  nearestAny(px: number, py: number, pz: number, maxDist: number): NearbyVehicle | null {
+    const now = performance.now();
+    let best: NearbyVehicle | null = null;
+    let bestD = maxDist;
+    const consider = (kind: TrafficKind, index: number, x: number, y: number, z: number, yaw: number, stunUntil: number): void => {
+      if (stunUntil > 0 && now < stunUntil) return;
+      const d = Math.hypot(x - px, y - py, z - pz);
+      if (d < bestD) {
+        bestD = d;
+        best = { kind, index, x, y, z, yaw };
+      }
+    };
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i]!;
+      consider('car', i, c.x, 0.8, c.z, c.yaw, c.stunUntil);
+    }
+    for (let i = 0; i < this.airCars.length; i++) {
+      const c = this.airCars[i]!;
+      consider('aircar', i, c.x, c.y, c.z, c.yaw, c.stunUntil);
+    }
+    for (let i = 0; i < this.helis.length; i++) {
+      const h = this.helis[i]!;
+      consider('heli', i, h.x, h.y, h.z, h.yaw, h.stunUntil);
+    }
+    for (let i = 0; i < this.planes.length; i++) {
+      const p = this.planes[i]!;
+      consider('plane', i, p.x, p.y, p.z, p.yaw, p.stunUntil);
+    }
+    for (let i = 0; i < this.parked.length; i++) {
+      const p = this.parked[i]!;
+      consider(p.kind, i + 1000, p.x, p.y, p.z, p.yaw, p.stunUntil);
+    }
+    return best;
+  }
+
+  /** Blendet ein Fahrzeug kurz aus, nachdem der Spieler eingestiegen ist. */
+  stunVehicle(kind: TrafficKind, index: number, ms = STUN_MS): void {
+    const until = performance.now() + ms;
+    if (index >= 1000) {
+      const p = this.parked[index - 1000];
+      if (p) p.stunUntil = until;
+      return;
+    }
+    if (kind === 'car') {
+      const c = this.cars[index];
+      if (c) c.stunUntil = until;
+    } else if (kind === 'aircar') {
+      const c = this.airCars[index];
+      if (c) c.stunUntil = until;
+    } else if (kind === 'heli') {
+      const h = this.helis[index];
+      if (h) h.stunUntil = until;
+    } else if (kind === 'plane') {
+      const p = this.planes[index];
+      if (p) p.stunUntil = until;
+    }
   }
 
   /** Nächstes Bodenauto in Reichweite (für Einsteigen). */
@@ -633,6 +734,13 @@ export class TrafficSystem {
       this.setMatrix(this.planeMesh, i, p.x, p.y, p.z, p.yaw, 0, p.roll, !stunned);
     }
     this.planeMesh.instanceMatrix.needsUpdate = true;
+
+    // --- Geparkte Flugzeuge/Helikopter.
+    for (const p of this.parked) {
+      const stunned = p.stunUntil > 0 && now < p.stunUntil;
+      if (p.stunUntil > 0 && !stunned) p.stunUntil = 0;
+      p.mesh.visible = !stunned;
+    }
   }
 
   /** Strahl gegen Fahrzeuge; der nächste Treffer wird für 5 s ausgeschaltet. */

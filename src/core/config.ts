@@ -29,9 +29,9 @@ export const QUALITY_SETTINGS: Record<QualityLevel, QualitySettings> = {
     antialias: false,
     shadows: false,
     shadowMapSize: 1024,
-    cameraFar: 480,
-    fogNear: 70,
-    fogFar: 440,
+    cameraFar: 720,
+    fogNear: 110,
+    fogFar: 620,
     treeCount: 120,
     rockCount: 50,
     minRenderScale: 0.6,
@@ -43,9 +43,9 @@ export const QUALITY_SETTINGS: Record<QualityLevel, QualitySettings> = {
     antialias: true,
     shadows: true,
     shadowMapSize: 2048,
-    cameraFar: 1000,
-    fogNear: 100,
-    fogFar: 660,
+    cameraFar: 1200,
+    fogNear: 150,
+    fogFar: 820,
     treeCount: 220,
     rockCount: 90,
     minRenderScale: 0.65,
@@ -57,9 +57,9 @@ export const QUALITY_SETTINGS: Record<QualityLevel, QualitySettings> = {
     antialias: true,
     shadows: true,
     shadowMapSize: 4096,
-    cameraFar: 1800,
-    fogNear: 140,
-    fogFar: 1000,
+    cameraFar: 2200,
+    fogNear: 200,
+    fogFar: 1300,
     treeCount: 420,
     rockCount: 180,
     minRenderScale: 0.75,
@@ -71,17 +71,17 @@ export const MAX_TREES = QUALITY_SETTINGS.high.treeCount;
 export const MAX_ROCKS = QUALITY_SETTINGS.high.rockCount;
 
 export const WORLD = {
-  halfSize: 640,
-  playHalfSize: 600,
+  halfSize: 820,
+  playHalfSize: 760,
   terrainSegments: 256,
 } as const;
 
 export const PALETTE = {
-  skyZenith: 0x1f58b8,
-  skyMid: 0x5f9ee8,
-  skyHorizon: 0xb6d8f6,
-  sun: 0xfff1d0,
-  fog: 0xa8ccee,
+  skyZenith: 0x17157a,
+  skyMid: 0x5b3fd0,
+  skyHorizon: 0xff8fc7,
+  sun: 0xffe6a8,
+  fog: 0x9a86e8,
   water: 0x24648a,
 } as const;
 

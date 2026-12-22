@@ -231,15 +231,7 @@ export class NpcSystem {
         npc.speed = 1.0 + this.rng() * 0.65;
       }
 
-      if (npc.stunUntil > 0 && timeMs < npc.stunUntil) {
-        this.mBase.makeScale(0, 0, 0);
-        this.torso.setMatrixAt(i, this.mBase);
-        this.head.setMatrixAt(i, this.mBase);
-        this.legs.setMatrixAt(i * 2, this.mBase);
-        this.legs.setMatrixAt(i * 2 + 1, this.mBase);
-        continue;
-      }
-      npc.stunUntil = 0;
+      if (npc.stunUntil > 0 && timeMs >= npc.stunUntil) npc.stunUntil = 0;
 
       const path = this.paths[npc.loop]!;
       let x = 0, z = 0, dx = 0, dz = 1;
@@ -324,7 +316,7 @@ export class NpcSystem {
     const r2 = HIT_RADIUS * HIT_RADIUS;
     for (let i = 0; i < this.npcs.length; i++) {
       const npc = this.npcs[i]!;
-      if (npc.stunUntil > 0) continue;
+      if (npc.state === 'dead') continue;
       const cx = this.curX[i]! - ox;
       const cy = BODY_Y - oy;
       const cz = this.curZ[i]! - oz;
@@ -373,11 +365,11 @@ export class NpcSystem {
   }
 
   /** Schusstreffer: findet NPC und wendet Schaden an. */
-  shotHit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number, damage: number, nowMs: number, playerX: number, playerZ: number): { index: number; point: { x: number; y: number; z: number } } | null {
+  shotHit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number, damage: number, nowMs: number, playerX: number, playerZ: number): { index: number; point: { x: number; y: number; z: number }; killed: boolean } | null {
     const r = this.hitTest(ox, oy, oz, dx, dy, dz, maxDist);
     if (!r) return null;
-    this.damageNpc(r.index, damage, nowMs, playerX, playerZ);
-    return r;
+    const killed = this.damageNpc(r.index, damage, nowMs, playerX, playerZ);
+    return { ...r, killed };
   }
 
   /** Überfahren: tötet NPCs im Radius. */
@@ -396,18 +388,18 @@ export class NpcSystem {
   }
 
   /** Nahkampf: trifft den nächsten NPC in Reichweite. */
-  meleeHit(px: number, pz: number, nowMs: number, damage: number): number {
+  meleeHit(px: number, pz: number, nowMs: number, damage: number): { index: number; killed: boolean } | null {
     let best = -1;
-    let bestD = 1.6;
+    let bestD = 1.9;
     for (let i = 0; i < this.npcs.length; i++) {
       const npc = this.npcs[i]!;
       if (npc.state === 'dead') continue;
       const d = Math.hypot(this.curX[i]! - px, this.curZ[i]! - pz);
       if (d < bestD) { bestD = d; best = i; }
     }
-    if (best < 0) return -1;
-    this.damageNpc(best, damage, nowMs, px, pz);
-    return best;
+    if (best < 0) return null;
+    const killed = this.damageNpc(best, damage, nowMs, px, pz);
+    return { index: best, killed };
   }
 
   /** Gibt true zurück, wenn irgendein NPC in Kampfreichweite dem Spieler Schaden zufügt. */
