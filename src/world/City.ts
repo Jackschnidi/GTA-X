@@ -5,7 +5,7 @@
 
 import * as THREE from 'three/webgpu';
 import type { QualitySettings } from '../core/config';
-import { BLOCKS, ROADS, BUILDINGS, TRAFFIC_LIGHTS, isWater, type Vec2 } from './cityLayout';
+import { BLOCKS, ROADS, BUILDINGS, TRAFFIC_LIGHTS, TRAIN_TRACKS, isWater, type Vec2 } from './cityLayout';
 
 type P3 = [number, number, number];
 type N3 = [number, number, number];
@@ -353,6 +353,7 @@ export class City {
     this.buildTrafficLights();
     this.buildRoads();
     this.buildRail();
+    this.buildTrainRails();
     this.buildTunnels();
     this.buildAirport();
     this.buildMarkers();
@@ -647,6 +648,60 @@ export class City {
     this.group.add(mesh);
   }
 
+  private buildTrainRails(): void {
+    const b = new GeoBuilder();
+    const RAIL = 0x8a9097;
+    const TIE = 0x5f5c57;
+    const BED = 0x6b6660;
+    for (const track of TRAIN_TRACKS) {
+      // Schotterbett
+      for (let i = 0; i < track.length; i++) {
+        const a = track[i]!;
+        const c = track[(i + 1) % track.length]!;
+        const dx = c[0] - a[0];
+        const dz = c[1] - a[1];
+        const len = Math.hypot(dx, dz);
+        if (len < 0.1) continue;
+        const ang = Math.atan2(dx, dz);
+        const cx = (a[0] + c[0]) / 2;
+        const cz = (a[1] + c[1]) / 2;
+        b.add(new THREE.BoxGeometry(3.2, 0.12, len + 0.2), BED, cx, 0.02, cz, 0, ang, 0);
+      }
+      // Schienen (links/rechts) und Schwellen
+      for (let i = 0; i < track.length; i++) {
+        const p = track[i]!;
+        const next = track[(i + 1) % track.length]!;
+        const dx = next[0] - p[0];
+        const dz = next[1] - p[1];
+        const len = Math.hypot(dx, dz);
+        if (len < 0.1) continue;
+        const ang = Math.atan2(dx, dz);
+        const nx = -dz / len;
+        const nz = dx / len;
+        for (let s = 0; s < len; s += 2.2) {
+          const px = p[0] + (dx / len) * s;
+          const pz = p[1] + (dz / len) * s;
+          b.add(new THREE.BoxGeometry(3.0, 0.12, 0.35), TIE, px, 0.1, pz, 0, ang, 0);
+        }
+        // Schienen als durchgehende Boxen pro Segment
+        for (const sign of [-1, 1]) {
+          const ox = nx * 0.75 * sign;
+          const oz = nz * 0.75 * sign;
+          const cx = (p[0] + next[0]) / 2 + ox;
+          const cz = (p[1] + next[1]) / 2 + oz;
+          b.add(new THREE.BoxGeometry(0.14, 0.14, len + 0.2), RAIL, cx, 0.18, cz, 0, ang, 0);
+        }
+      }
+    }
+    const mesh = new THREE.Mesh(
+      b.build(),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 }),
+    );
+    mesh.name = 'TrainRails';
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+  }
+
   private buildTunnels(): void {
     // Tunnel an den Streckenenden: Züge verschwinden darin.
     const tracks = [
@@ -713,6 +768,26 @@ export class City {
       h.receiveShadow = true;
       this.group.add(h);
     }
+
+    // Rollweg zum Terminal
+    const taxi = new THREE.Mesh(new THREE.BoxGeometry(20, 0.25, AP.z1 - AP.z0 - 140), concrete);
+    taxi.position.set(AP.x0 + 140, 0.12, (AP.z0 + AP.z1) / 2);
+    taxi.name = 'Taxiway';
+    taxi.receiveShadow = true;
+    this.group.add(taxi);
+
+    // Kontrollturm
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(6, 8, 32, 12), terminalMat);
+    tower.position.set(AP.x0 + 100, 16, AP.z0 + 40);
+    tower.name = 'ControlTower';
+    tower.castShadow = true;
+    tower.receiveShadow = true;
+    this.group.add(tower);
+    const cab = new THREE.Mesh(new THREE.CylinderGeometry(10, 6, 8, 12), terminalMat);
+    cab.position.set(AP.x0 + 100, 36, AP.z0 + 40);
+    cab.name = 'ControlCab';
+    cab.castShadow = true;
+    this.group.add(cab);
 
     // Helikopter-Landeplätze
     for (let i = 0; i < 4; i++) {

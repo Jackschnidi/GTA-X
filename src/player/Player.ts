@@ -122,8 +122,13 @@ export class Player {
     add(this.armR, handGeo, skin, 0, -0.52, 0);
     this.gun = new THREE.Group();
     this.gun.position.set(0, -0.56, 0.12);
-    add(this.gun, new THREE.BoxGeometry(0.09, 0.11, 0.34), dark, 0, 0, 0.1);
-    add(this.gun, new THREE.BoxGeometry(0.06, 0.05, 0.22), glow, 0, 0.012, 0.32);
+    // Griff
+    add(this.gun, new THREE.BoxGeometry(0.08, 0.22, 0.12), dark, 0, -0.12, -0.04);
+    // Schlitten / Lauf
+    add(this.gun, new THREE.BoxGeometry(0.07, 0.09, 0.34), dark, 0, 0.02, 0.16);
+    add(this.gun, new THREE.BoxGeometry(0.055, 0.06, 0.26), dark, 0, -0.02, 0.2);
+    // Mündungsblitz-Leiste
+    add(this.gun, new THREE.BoxGeometry(0.04, 0.03, 0.28), glow, 0, 0.015, 0.18);
     this.gun.visible = false;
     this.armR.add(this.gun);
     this.body.add(this.armL, this.armR);

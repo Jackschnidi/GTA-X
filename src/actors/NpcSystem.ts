@@ -380,6 +380,21 @@ export class NpcSystem {
     return r;
   }
 
+  /** Überfahren: tötet NPCs im Radius. */
+  runOver(px: number, pz: number, radius: number, nowMs: number): number {
+    let killed = 0;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const npc = this.npcs[i]!;
+      if (npc.state === 'dead') continue;
+      const d = Math.hypot(this.curX[i]! - px, this.curZ[i]! - pz);
+      if (d < radius) {
+        this.damageNpc(i, 999, nowMs, px, pz);
+        killed++;
+      }
+    }
+    return killed;
+  }
+
   /** Nahkampf: trifft den nächsten NPC in Reichweite. */
   meleeHit(px: number, pz: number, nowMs: number, damage: number): number {
     let best = -1;

@@ -223,6 +223,20 @@ export const ROADS: RoadDef[] = [
   { name: 'Nordstrasse', width: 16, points: [[100, -450], [100, -70]] },
 ];
 
+// Markiere alle Strassen, die den Fluss (oder See) queren, als Brücke.
+for (const road of ROADS) {
+  if (road.bridge) continue;
+  let crossesWater = false;
+  for (let i = 0; i < road.points.length - 1; i++) {
+    const a = road.points[i]!;
+    const b = road.points[i + 1]!;
+    const mx = (a[0] + b[0]) / 2;
+    const mz = (a[1] + b[1]) / 2;
+    if (isWater(mx, mz)) { crossesWater = true; break; }
+  }
+  if (crossesWater) road.bridge = true;
+}
+
 // ---------------------------------------------------------------- Gebäude
 
 // ---------------------------------------------------------------- Ampeln / Kreuzungen
@@ -547,17 +561,19 @@ export function allColliders(): ColliderBox[] {
   for (const l of LANDMARK_BOXES) {
     out.push({ minX: l.x0, maxX: l.x1, minZ: l.z0, maxZ: l.z1, bottom: l.bottom ?? 0, top: l.top });
   }
-  // Brücken: begehbare Deckplatten (dünne Slabs, damit sie unten nicht blockieren).
+  // Brücken: begehbare Deckplatten (pro Strassensegment, passend zur Strasse).
   for (const road of ROADS) {
     if (!road.bridge) continue;
-    const a = road.points[0]!;
-    const c = road.points[road.points.length - 1]!;
-    const x0 = Math.min(a[0], c[0]);
-    const x1 = Math.max(a[0], c[0]);
-    const z0 = Math.min(a[1], c[1]);
-    const z1 = Math.max(a[1], c[1]);
-    const pad = road.width / 2 + 1.4;
-    out.push({ minX: x0 - pad, maxX: x1 + pad, minZ: z0 - pad, maxZ: z1 + pad, bottom: -0.3, top: 0.12 });
+    const half = road.width / 2 + 0.5;
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const a = road.points[i]!;
+      const b = road.points[i + 1]!;
+      const x0 = Math.min(a[0], b[0]) - half;
+      const x1 = Math.max(a[0], b[0]) + half;
+      const z0 = Math.min(a[1], b[1]) - half;
+      const z1 = Math.max(a[1], b[1]) + half;
+      out.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, bottom: -0.6, top: 0.2 });
+    }
   }
   // HB-Dächer: flache Platten über Haupthalle und Bahnhofshalle (begehbar).
   // Haupthalle (Flachdach y=21)
@@ -573,6 +589,10 @@ export function allColliders(): ColliderBox[] {
   out.push({ minX: AP.x0 + 40, maxX: AP.x1 - 40, minZ: AP.z0 + 60, maxZ: AP.z1 - 60, bottom: -0.2, top: 0.4 });
   // Terminal
   out.push({ minX: AP.x0, maxX: AP.x0 + 60, minZ: AP.z0 + 100, maxZ: AP.z0 + 220, bottom: 0, top: 14 });
+  // Kontrollturm
+  out.push({ minX: AP.x0 + 92, maxX: AP.x0 + 108, minZ: AP.z0 + 32, maxZ: AP.z0 + 48, bottom: 0, top: 40 });
+  // Rollweg
+  out.push({ minX: AP.x0 + 130, maxX: AP.x0 + 150, minZ: AP.z0 + 20, maxZ: AP.z1 - 20, bottom: -0.2, top: 0.4 });
   // Hangars
   for (let i = 0; i < 3; i++) {
     out.push({ minX: AP.x1 - 80, maxX: AP.x1 - 20, minZ: AP.z0 + 40 + i * 90, maxZ: AP.z0 + 120 + i * 90, bottom: 0, top: 12 });
@@ -834,14 +854,10 @@ export const PLANE_LOOPS: HeliLoopDef[] = [
   { cx: 120, cz: 90, rx: 420, rz: 340, alt: 285 },
 ];
 
-/** Zug-Strecken (offene Linien): Züge fahren von einem Tunnel zum anderen,
- *  verschwinden am Ende im Tunnel und tauchen am anderen Ende wieder auf.
- *  (Keine Schleifen – Züge drehen nicht auf der Karte.) */
+/** Zug-Strecken: geschlossene Runde rund um die Stadt (auf flachem Gelände).
+ *  Züge bleiben auf diesen Gleisen und fahren im Kreis. */
 export const TRAIN_TRACKS: LoopDef[] = [
-  // Nord-Strecke (gerade, durch den nördlichen Gleisbereich)
-  [[-600, -320], [-400, -320], [-200, -320], [0, -320], [200, -320], [400, -320], [600, -320]],
-  // Süd-Strecke
-  [[-600, -200], [-400, -200], [-200, -200], [0, -200], [200, -200], [400, -200], [600, -200]],
+  roundedRect(-330, -420, 330, 120, 40, 12),
 ];
 // Rückwärtskompatibel:
 export const TRAIN_LOOPS = TRAIN_TRACKS;

@@ -111,6 +111,7 @@ export class ShopSystem {
 
   private money = START_MONEY;
   private weapon: WeaponId = 'none';
+  private weaponEquipped = true;
   private ammo = 0;
   private ownedItems: Record<string, number> = {};
   private accent: number | null = null;
@@ -293,17 +294,29 @@ export class ShopSystem {
     return this.nearId;
   }
 
-  weaponId(): WeaponId { return this.weapon; }
+  weaponId(): WeaponId { return this.weaponEquipped ? this.weapon : 'none'; }
   weaponName(): string {
-    if (this.weapon === 'pistol') return 'Plasma-Pistole';
-    if (this.weapon === 'karabiner') return 'Schock-Karabiner';
+    if (this.weapon === 'pistol') return this.weaponEquipped ? 'Plasma-Pistole' : 'Plasma-Pistole (geholstert)';
+    if (this.weapon === 'karabiner') return this.weaponEquipped ? 'Schock-Karabiner' : 'Schock-Karabiner (geholstert)';
     return '–';
   }
 
   weaponColor(): number {
+    if (!this.weaponEquipped) return 0;
     if (this.weapon === 'pistol') return 0x66e6ff;
     if (this.weapon === 'karabiner') return 0xffa030;
     return 0;
+  }
+
+  /** Rüstet die Waffe aus oder holstert sie. */
+  toggleWeapon(): boolean {
+    if (this.weapon === 'none') return false;
+    this.weaponEquipped = !this.weaponEquipped;
+    return true;
+  }
+
+  get isWeaponEquipped(): boolean {
+    return this.weaponEquipped;
   }
 
   get wallet(): WalletInfo {
@@ -482,6 +495,7 @@ export class ShopSystem {
         this.money -= item.price;
         const extra = this.weapon === 'none' ? 0 : ' (Waffe gewechselt)';
         this.weapon = w;
+        this.weaponEquipped = true;
         this.ammo = Math.max(this.ammo, AMMO_ON_BUY);
         this.ownedItems[w] = (this.ownedItems[w] ?? 0) + 1;
         this.setMessage(`Gekauft: ${item.name}${extra}`);

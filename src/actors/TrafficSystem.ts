@@ -498,7 +498,7 @@ export class TrafficSystem {
       const now = performance.now();
       if (c.stunUntil > 0 && now < c.stunUntil) continue;
       const d = Math.hypot(c.x - px, c.z - pz);
-      if (d < 1.2) {
+      if (d < 2.0) {
         const speed = this.groundSpeeds[c.loop] ?? 10;
         if (speed > 3) dmg += Math.round(speed * 2);
       }

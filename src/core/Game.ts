@@ -365,6 +365,10 @@ export class Game {
     // Stadtleben: Fussgänger, Verkehr, Läden, Waffen.
     npcs?.update(dt, timeMs, this.player.position.x, this.player.position.z, (dmg) => this.player.takeDamage(dmg));
     traffic?.update(dt, timeMs);
+    if (driving && npcs && vehicle) {
+      const vd = vehicle.debug();
+      if (vd) npcs.runOver(vd.x, vd.z, 2.3, timeMs);
+    }
     if (traffic && !driving) {
       const rdmg = traffic.runOverDamage(this.player.position.x, this.player.position.z);
       if (rdmg > 0 && timeMs - this.lastRunOverTime > 1000) {
@@ -389,11 +393,14 @@ export class Game {
     const firePressed = input.consumeFire();
     if (active && !driving && !shopOpen && firePressed) this.fireShot();
     const punchPressed = input.consumePunch();
-    if (active && !driving && !shopOpen && punchPressed && this.npcs) {
-      const idx = this.npcs.meleeHit(this.player.position.x, this.player.position.z, performance.now(), 1);
-      if (idx >= 0) {
-        // Treffer-Effekt: nichts weiter nötig.
-      }
+    const weaponEquipped = (this.shops?.weaponColor() ?? 0) !== 0;
+    if (active && !driving && !shopOpen && punchPressed && !weaponEquipped && this.npcs) {
+      this.npcs.meleeHit(this.player.position.x, this.player.position.z, performance.now(), 1);
+    }
+
+    // Waffe holstern/ausrüsten (G).
+    if (active && input.wasCodePressed('KeyG') && this.shops) {
+      this.shops.toggleWeapon();
     }
     if (weapons) {
       weapons.update(dt, timeMs, (ox, oy, oz, dx, dy, dz, maxDist) => {

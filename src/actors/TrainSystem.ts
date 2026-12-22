@@ -14,7 +14,7 @@ export interface TrainHit {
 
 const STUN_MS = 5000;
 const TRAINS_PER_LOOP = 2;
-const TUNNEL_LEN = 40; // Meter am Streckenende, in denen Züge im Tunnel (unsichtbar) sind
+const TUNNEL_LEN = 0; // Züge bleiben auf der geschlossenen Runde sichtbar
 const TRAIN_SPEED = 18;
 const CARS_PER_TRAIN = 4;
 const CAR_SPACING = 12.0;
