@@ -860,4 +860,4 @@ export const NPC_LOOPS: LoopDef[] = BLOCKS.filter((b) => b.kind === 'old' && b.x
 // ---------------------------------------------------------------- Spawns
 
 export const PLAYER_SPAWN = { x: 80, z: -190, yaw: Math.PI } as const;
-export const CAR_SPAWN = { x: -6.3, y: 0, z: 34, yaw: Math.PI } as const;
+export const CAR_SPAWN = { x: 80, y: 0, z: -200, yaw: Math.PI } as const;

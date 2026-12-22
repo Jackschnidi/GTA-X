@@ -332,8 +332,8 @@ export class Game {
     }
 
     // Einsteigen in Verkehrsautos (E).
-    if (active && traffic && !vehicle.occupied && input.wasPressed('interact') && !shopInteract) {
-      const near = traffic.nearestGroundCar(this.player.position.x, this.player.position.z, 5.5);
+    if (active && traffic && !vehicle.occupied && input.isDown('interact') && !shopInteract) {
+      const near = traffic.nearestGroundCar(this.player.position.x, this.player.position.z, 15);
       if (near) {
         vehicle.enterAt(near.x, 0.6, near.z, near.yaw);
         traffic.stunGroundCar(near.index, 12000);
@@ -371,7 +371,7 @@ export class Game {
         this.lastRunOverTime = timeMs;
         this.player.takeDamage(rdmg);
       }
-      const nearCar = traffic.nearestGroundCar(this.player.position.x, this.player.position.z, 5.5);
+      const nearCar = traffic.nearestGroundCar(this.player.position.x, this.player.position.z, 15);
       this.trafficPrompt = nearCar ? 'E – Einsteigen' : '';
     } else {
       this.trafficPrompt = '';
@@ -536,6 +536,7 @@ export class Game {
   trainPositions(): Array<{ x: number; y: number; z: number; yaw: number }> {
     return this.trains?.positions() ?? [];
   }
+
 
   // ------------------------------------------------------------ Test-API
 
