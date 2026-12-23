@@ -938,7 +938,7 @@ export class City {
 
   private buildMilitaryBase(): void {
     const o = this.opaque;
-    const cx = -1800, cz = -1800;
+    const cx = -500, cz = -500;
     // Große Asphaltplatte (ca. doppelt so groß wie Flughafen).
     o.box(cx - 600, cx + 600, 0.0, 0.14, cz - 400, cz + 400, 0x6c6a66);
     // Landebahn Ost-West.

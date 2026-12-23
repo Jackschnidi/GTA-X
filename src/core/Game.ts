@@ -655,7 +655,7 @@ export class Game {
       this.police?.update(dt, timeMs, this.player.position.x, this.player.position.z);
     }
     // Militärbasis: 5 s Zeit zum Verlassen, sonst 5 Sterne.
-    const inBase = Math.abs(this.player.position.x + 1800) < 600 && Math.abs(this.player.position.z + 1800) < 400;
+    const inBase = Math.abs(this.player.position.x + 500) < 300 && Math.abs(this.player.position.z + 500) < 200;
     if (inBase) {
       if (this.militaryBaseEnterTime === null) {
         this.militaryBaseEnterTime = timeMs;
