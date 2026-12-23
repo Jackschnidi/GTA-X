@@ -131,6 +131,8 @@ export class Game {
   private buildingColliders: ColliderBox[] = [];
   private explosionMesh: THREE.Mesh | null = null;
   private explosionT = 0;
+  private militaryBaseEnterTime: number | null = null;
+  private militaryBaseTriggered = false;
   private audioCtx: AudioContext | null = null;
   private engineOsc: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
@@ -644,6 +646,24 @@ export class Game {
       this.police?.setPlayerInVehicle(driving);
       this.police?.update(dt, timeMs, this.player.position.x, this.player.position.z);
     }
+    // Militärbasis: 5 s Zeit zum Verlassen, sonst 5 Sterne.
+    const inBase = Math.abs(this.player.position.x + 1800) < 600 && Math.abs(this.player.position.z + 1800) < 400;
+    if (inBase) {
+      if (this.militaryBaseEnterTime === null) {
+        this.militaryBaseEnterTime = timeMs;
+        this.militaryBaseTriggered = false;
+      }
+      const left = Math.max(0, 5 - (timeMs - this.militaryBaseEnterTime) / 1000);
+      this.setAction(`Militärbasis: ${left.toFixed(1)} s zum Verlassen`, timeMs + 200);
+      if (!this.militaryBaseTriggered && timeMs - this.militaryBaseEnterTime > 5000) {
+        this.militaryBaseTriggered = true;
+        this.police?.addCrime(5, this.player.position.x, this.player.position.z, timeMs);
+      }
+    } else {
+      this.militaryBaseEnterTime = null;
+      this.militaryBaseTriggered = false;
+    }
+
     if (this.player.health <= 0 && !this.busted) this.triggerBusted(timeMs);
     if (this.busted && timeMs >= this.bustedUntil) {
       this.busted = false;
@@ -918,7 +938,7 @@ export class Game {
     const color = shops.weaponColor();
     if (color === 0 || !shops.consumeShot()) return false;
     const weapon = shops.weaponId();
-    const damage = weapon === 'karabiner' ? 3 : 2;
+    const damage = weapon === 'rocketlauncher' ? 8 : weapon === 'sniper' ? 5 : weapon === 'karabiner' ? 3 : weapon === 'shotgun' ? 4 : 2;
     const yaw = this.camCtl.yaw;
     const pitch = this.camCtl.pitch;
     const cp = Math.cos(pitch);
@@ -929,7 +949,8 @@ export class Game {
     const ox = this.player.position.x + dx * 1.0 + Math.cos(yaw) * 0.3;
     const oy = this.player.position.y + 1.3 + dy * 1.0;
     const oz = this.player.position.z + dz * 1.0 - Math.sin(yaw) * 0.3;
-    weapons.fire(ox, oy, oz, dx, dy, dz, color, 95);
+    const speed = weapon === 'rocketlauncher' ? 45 : weapon === 'sniper' ? 120 : 95;
+    weapons.fire(ox, oy, oz, dx, dy, dz, color, speed);
     const now = performance.now();
     // Schüsse in der Öffentlichkeit erhöhen die Fahndung (mit Cooldown).
     this.police?.addCrime(1, this.player.position.x, this.player.position.z, now, 1800);

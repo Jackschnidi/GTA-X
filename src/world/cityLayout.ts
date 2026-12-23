@@ -560,7 +560,7 @@ export interface ShopItemDef {
   name: string;
   price: number;
   desc: string;
-  effect: 'speed' | 'weapon' | 'ammo' | 'accent' | 'item' | 'tuning' | 'outfit';
+     effect: 'speed' | 'weapon' | 'ammo' | 'accent' | 'item' | 'tuning' | 'outfit' | 'armor' | 'medkit';
   value?: number | string;
 }
 
@@ -587,7 +587,13 @@ const AMMO_PACK = 24;
 const ITEMS_WEAPONS: ShopItemDef[] = [
   { id: 'pistol', name: 'Plasma-Pistole', price: 150, desc: '2 Schüsse töten, linke Maustaste feuert', effect: 'weapon', value: 'pistol' },
   { id: 'karabiner', name: 'Schock-Gewehr', price: 420, desc: '1 Schuss tötet, schnelle Schussfolge', effect: 'weapon', value: 'karabiner' },
+  { id: 'shotgun', name: 'Schrotflinte', price: 680, desc: 'Nahkampf, hoher Schaden', effect: 'weapon', value: 'shotgun' },
+  { id: 'smg', name: 'Maschinenpistole', price: 520, desc: 'Schnelle Schussfolge', effect: 'weapon', value: 'smg' },
+  { id: 'sniper', name: 'Scharfschützengewehr', price: 950, desc: 'Sehr hohe Reichweite', effect: 'weapon', value: 'sniper' },
+  { id: 'rocketlauncher', name: 'Raketenwerfer', price: 1800, desc: 'Explosiver Flächenschaden', effect: 'weapon', value: 'rocketlauncher' },
   { id: 'ammo', name: `Munition (${AMMO_PACK} Schuss)`, price: 30, desc: 'Nachschub für die aktuelle Waffe', effect: 'ammo', value: AMMO_PACK },
+  { id: 'armor', name: 'Schutzweste', price: 200, desc: '+50 maximale Gesundheit', effect: 'armor', value: 50 },
+  { id: 'medkit', name: 'Medikit', price: 80, desc: 'Heilt 50 HP', effect: 'medkit', value: 50 },
 ];
 const ITEMS_MARKT: ShopItemDef[] = [
   { id: 'energydrink', name: 'Energydrink', price: 6, desc: '+25 % Tempo für 25 s', effect: 'speed', value: 25 },

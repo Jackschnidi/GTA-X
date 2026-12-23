@@ -6,7 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { SHOPS, type ShopDef, type ShopItemDef } from '../world/cityLayout';
 
-export type WeaponId = 'none' | 'pistol' | 'karabiner';
+export type WeaponId = 'none' | 'pistol' | 'karabiner' | 'shotgun' | 'smg' | 'sniper' | 'rocketlauncher';
 
 export interface WalletInfo {
   money: number;
@@ -641,18 +641,36 @@ export class ShopSystem {
   }
 
   weaponId(): WeaponId { return this.weaponEquipped && !this.weaponsLocked ? this.weapon : 'none'; }
+  private weaponLabel(w: WeaponId): string {
+    switch (w) {
+      case 'pistol': return 'Plasma-Pistole';
+      case 'karabiner': return 'Schock-Karabiner';
+      case 'shotgun': return 'Schrotflinte';
+      case 'smg': return 'Maschinenpistole';
+      case 'sniper': return 'Scharfschützengewehr';
+      case 'rocketlauncher': return 'Raketenwerfer';
+      default: return '–';
+    }
+  }
+
   weaponName(): string {
-    if (this.weaponsLocked && this.weapon !== 'none') return `${this.weapon === 'pistol' ? 'Plasma-Pistole' : 'Schock-Karabiner'} (gesperrt)`;
-    if (this.weapon === 'pistol') return this.weaponEquipped ? 'Plasma-Pistole' : 'Plasma-Pistole (geholstert)';
-    if (this.weapon === 'karabiner') return this.weaponEquipped ? 'Schock-Karabiner' : 'Schock-Karabiner (geholstert)';
-    return '–';
+    if (this.weapon === 'none') return '–';
+    const label = this.weaponLabel(this.weapon);
+    if (this.weaponsLocked) return `${label} (gesperrt)`;
+    return this.weaponEquipped ? label : `${label} (geholstert)`;
   }
 
   weaponColor(): number {
     if (!this.weaponEquipped || this.weaponsLocked) return 0;
-    if (this.weapon === 'pistol') return 0x66e6ff;
-    if (this.weapon === 'karabiner') return 0xffa030;
-    return 0;
+    switch (this.weapon) {
+      case 'pistol': return 0x66e6ff;
+      case 'karabiner': return 0xffa030;
+      case 'shotgun': return 0xff5a7a;
+      case 'smg': return 0x5fa8ff;
+      case 'sniper': return 0x3ddc84;
+      case 'rocketlauncher': return 0xff3fd0;
+      default: return 0;
+    }
   }
 
   /** Rüstet die Waffe aus oder holstert sie. */
@@ -810,7 +828,7 @@ export class ShopSystem {
       return { disabled: true, poor: false, label: 'Angezogen' };
     }
     if (item.effect === 'weapon') {
-      const w = item.value === 'karabiner' ? 'karabiner' : 'pistol';
+      const w = String(item.value ?? 'pistol') as WeaponId;
       if (this.weapon === w) return { disabled: true, poor: false, label: 'Besitzt du' };
       return { disabled: false, poor: this.money < item.price, label: `CHF ${item.price}` };
     }
@@ -888,7 +906,7 @@ export class ShopSystem {
     }
     switch (item.effect) {
       case 'weapon': {
-        const w: WeaponId = item.value === 'karabiner' ? 'karabiner' : 'pistol';
+        const w: WeaponId = String(item.value ?? 'pistol') as WeaponId;
         if (this.weapon === w) {
           this.setMessage('Besitzt du bereits', true);
           return;
@@ -900,6 +918,18 @@ export class ShopSystem {
         this.ammo = Math.max(this.ammo, AMMO_ON_BUY);
         this.ownedItems[w] = (this.ownedItems[w] ?? 0) + 1;
         this.setMessage(`Gekauft: ${item.name}${extra}`);
+        break;
+      }
+      case 'armor': {
+        this.money -= item.price;
+        this.ownedItems[item.id] = (this.ownedItems[item.id] ?? 0) + 1;
+        this.setMessage(`Gekauft: ${item.name}`);
+        break;
+      }
+      case 'medkit': {
+        this.money -= item.price;
+        this.ownedItems[item.id] = (this.ownedItems[item.id] ?? 0) + 1;
+        this.setMessage(`Gekauft: ${item.name}`);
         break;
       }
       case 'ammo': {

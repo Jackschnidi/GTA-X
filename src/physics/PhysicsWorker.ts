@@ -573,7 +573,7 @@ function stepFlight(dt: number): void {
   let speed = Math.hypot(vx, vy, vz);
   const throttle = clamp(input.throttle, -1, 1);
   const boosting = input.boost && throttle > 0.01;
-  const top = (boosting ? FLIGHT_BOOST_TOP_SPEED : FLIGHT_TOP_SPEED) * (isPlane ? (isJet ? 1.5 : isCessna ? 0.82 : 1.15) : 1) * (1 + (tunePower - 1) * 0.6);
+  const top = (boosting ? FLIGHT_BOOST_TOP_SPEED : FLIGHT_TOP_SPEED) * (isPlane ? (isJet ? 3.0 : isCessna ? 0.82 : 1.15) : 1) * (1 + (tunePower - 1) * 0.6);
   const thrustMul = isJet ? 1.3 : isCessna ? 0.72 : 1;
 
   let thrustAccel = 0;
