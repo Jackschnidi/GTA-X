@@ -545,7 +545,7 @@ function stepFlight(dt: number): void {
   const isHeli = craftKind === 'heli';
   // Am Rollfeld rollt ein Flugzeug eben; Nase/Querlage sanft in die Waagrechte ziehen.
   // Mit genug Fahrt und gezogener Nase hebt es ab.
-  const liftSpeed = isCessna ? 13 : isJet ? 20 : 17;
+  const liftSpeed = 42; // ≈ 150 km/h Mindestgeschwindigkeit zum Abheben
   const clearance = isPlane ? measureClearance() : 99;
   const lv0 = chassis.linvel();
   const speedNow = Math.hypot(lv0.x, lv0.y, lv0.z);
@@ -591,7 +591,7 @@ function stepFlight(dt: number): void {
   thrustVisual = throttle > 0.01 ? throttle * (boosting ? 1.5 : 1) : throttle < -0.01 ? (isPlane ? 0.08 : 0.25) : 0.12;
 
   speed = Math.hypot(vx, vy, vz);
-  const drag = Math.min(0.92, FLIGHT_DRAG + airBrake * (rolling ? 1.6 : 0.7) + (speed > top ? (speed - top) * 0.3 : 0)) * dt;
+  const drag = Math.min(0.92, FLIGHT_DRAG + airBrake * (rolling ? 1.2 : 0.4) + (speed > top ? (speed - top) * 0.3 : 0)) * dt;
   vx -= vx * drag;
   vy -= vy * drag;
   vz -= vz * drag;
@@ -612,7 +612,7 @@ function stepFlight(dt: number): void {
     if (rolling) {
       // Am Rollfeld: Bodenreibung bremst, ohne Gas steht das Flugzeug schnell.
       if (vy > 0) vy = 0;
-      const roll = Math.exp(-dt * (throttle > 0.01 ? 0.05 : 0.9));
+      const roll = Math.exp(-dt * (throttle > 0.01 ? 0.05 : 0.25));
       vx *= roll;
       vz *= roll;
       // Bugrad/Rudern am Boden: A/D lenkt das rollende Flugzeug.

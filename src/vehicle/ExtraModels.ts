@@ -309,11 +309,6 @@ export function buildCessnaGeometry(): THREE.BufferGeometry {
     g.add(new THREE.SphereGeometry(0.36, 18, 12), WHITE, sx * 1.15, -1.6, 0.55, 0, 0, 0, 0.42, 0.72, 1.4);
     g.add(new THREE.SphereGeometry(0.3, 16, 10), WHITE, sx * 1.15, -1.52, 0.93, 0, 0, 0, 0.36, 0.44, 0.8);
   }
-  // Propeller: Spinner, Blätter mit gelben Spitzen, Motorwelle.
-  tubeZ(g, 0x33383e, 0, Y, 3.62, 3.96, 0.17, 0.055, 20, 1);
-  g.add(new THREE.BoxGeometry(0.11, 2.5, 0.035), DARK, 0, Y, 4.0, 0, 0, 0.24);
-  g.add(new THREE.BoxGeometry(0.11, 0.22, 0.04), 0xe8b93a, 0, Y + 1.2, 4.0, 0, 0, 0.24);
-  g.add(new THREE.BoxGeometry(0.11, 0.22, 0.04), 0xe8b93a, 0, Y - 1.2, 4.0, 0, 0, 0.24);
   // Auspuff, Antennen, Positionslichter.
   g.cyl(0.34, Y - 0.32, 2.9, 0.03, 0.03, 0.7, 0x4a5057, 'z', 8);
   strut(g, DARK, [0, 1.05, -0.6], [0, 1.55, -0.75], 0.015, 6);
@@ -321,6 +316,16 @@ export function buildCessnaGeometry(): THREE.BufferGeometry {
   g.box(-5.78, -5.62, 1.08, 1.14, 0.25, 0.35, RED_LIGHT);
   g.box(5.62, 5.78, 1.08, 1.14, 0.25, 0.35, GREEN_LIGHT);
   g.cyl(0, Y, 3.62, 0.085, 0.085, 0.03, 0xfff2cf, 'z', 14);
+  return g.build();
+}
+
+export function buildCessnaPropellerGeometry(): THREE.BufferGeometry {
+  const g = new GB();
+  const Y = 0.05;
+  tubeZ(g, 0x33383e, 0, Y, 3.62, 3.96, 0.17, 0.055, 20, 1);
+  g.add(new THREE.BoxGeometry(0.11, 2.5, 0.035), DARK, 0, Y, 4.0, 0, 0, 0.24);
+  g.add(new THREE.BoxGeometry(0.11, 0.22, 0.04), 0xe8b93a, 0, Y + 1.2, 4.0, 0, 0, 0.24);
+  g.add(new THREE.BoxGeometry(0.11, 0.22, 0.04), 0xe8b93a, 0, Y - 1.2, 4.0, 0, 0, 0.24);
   return g.build();
 }
 

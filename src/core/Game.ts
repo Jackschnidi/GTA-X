@@ -223,6 +223,7 @@ export class Game {
     await this.trains.load();
     this.police = new PoliceSystem();
     this.police.setDamageHandler((dmg) => this.player.takeDamage(dmg));
+    this.police.setShotHandler((ox, oy, oz, dx, dy, dz, color, speed) => this.weapons?.fire(ox, oy, oz, dx, dy, dz, color, speed));
     this.shops = new ShopSystem();
     this.weapons = new WeaponSystem();
     this.scene.add(this.npcs.group, this.traffic.group, this.trains.group, this.police.group, this.shops.group, this.weapons.group);
@@ -505,6 +506,10 @@ export class Game {
     // Fahrzeug zuerst aktualisieren (Ein-/Aussteigen, Moduswechsel, Worker-Eingabe).
     vehicle.update(dt, timeMs, active && !uiInteract && !inInterior);
     const driving = vehicle.occupied;
+    const weaponEquipped = (this.shops?.weaponColor() ?? 0) !== 0;
+    const aiming = !driving && !modal && !inInterior && weaponEquipped && (this.input?.isAiming() ?? false) && this.shops?.weaponId() === 'pistol';
+    this.camCtl.aim = aiming;
+
 
     const pad = input.getMoveAxes();
     const playerInput: PlayerInput =
@@ -532,7 +537,7 @@ export class Game {
 
     // Stadtleben: Fussgänger, Verkehr, Läden, Waffen (nur draussen).
     if (!inInterior) {
-      npcs?.update(dt, timeMs, this.player.position.x, this.player.position.z, (dmg) => this.player.takeDamage(dmg));
+      npcs?.update(dt, timeMs, this.player.position.x, this.player.position.z, driving ? undefined : (dmg) => this.player.takeDamage(dmg));
       traffic?.update(dt, timeMs);
     }
     if (driving && !inInterior && npcs && vehicle) {
@@ -588,6 +593,22 @@ export class Game {
       this.prevVehicleSpeed = 0;
     }
 
+    if (driving) {
+      const vd = vehicle.debug();
+      if (vd) {
+        this.player.position.set(vd.x, vd.y, vd.z);
+        if (vd.model === 'moto') {
+          // Spieler sitzt auf dem Motorrad, nicht darin.
+          this.player.group.visible = true;
+          this.player.group.position.set(vd.x, vd.y + 0.85, vd.z);
+          this.player.group.rotation.set(0, vd.yaw, 0);
+        } else {
+          this.player.group.visible = false;
+        }
+      }
+    } else {
+      this.player.group.visible = true;
+    }
     if (!inInterior) {
       this.police?.setPlayerInVehicle(driving);
       this.police?.update(dt, timeMs, this.player.position.x, this.player.position.z);
@@ -614,14 +635,14 @@ export class Game {
     const firePressed = input.consumeFire();
     if (active && !driving && !modal && !inInterior && firePressed) this.fireShot();
     const punchPressed = input.consumePunch();
-    const weaponEquipped = (this.shops?.weaponColor() ?? 0) !== 0;
+    const weaponEquipped2 = (this.shops?.weaponColor() ?? 0) !== 0;
     if (active && !driving && !modal && punchPressed) {
       // Schlaganimation startet immer; Schaden nur ohne Waffe in der Hand.
       this.player.punch();
       if (this.club?.isInside) {
         // Club-Hausregel: Randale ruft die Sicherheitsdrohnen.
         this.club.registerPunch(timeMs);
-      } else if (!weaponEquipped && this.npcs && !inInterior) {
+      } else if (!weaponEquipped2 && this.npcs && !inInterior) {
         const hit = this.npcs.meleeHit(this.player.position.x, this.player.position.z, timeMs, 1);
         if (hit?.killed) {
           this.police?.addCrime(1, this.player.position.x, this.player.position.z, timeMs);

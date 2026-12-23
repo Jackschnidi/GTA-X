@@ -237,6 +237,9 @@ export class VehicleSystem {
           let handbrake = input.isDown('jump');
           let boost = input.isDown('sprint') || input.isSprintHeld();
           const flight = cur.mode === 'flight';
+          const boat = isBoatKind(kind);
+          // Schiffe und fliegende Fahrzeuge: A/D nicht vertauscht.
+          if (flight || boat) steer = -steer;
           // Q = hoch, E = runter (Auto im Flugmodus und Helikopter; Flugzeug nutzt Gas).
           let lift = flight && !isPlane
             ? (input.isDown('ascend') ? 1 : 0) - (input.isDown('descend') ? 1 : 0)

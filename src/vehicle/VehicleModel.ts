@@ -8,6 +8,7 @@ import { buildHeliBodyGeometry, buildPlaneGeometry, buildRotorGeometry } from '.
 import {
   buildBoatGeometry,
   buildCessnaGeometry,
+  buildCessnaPropellerGeometry,
   buildFreighterGeometry,
   buildJetGeometry,
   buildMotorcycleGeometry,
@@ -108,6 +109,7 @@ export class VehicleModel {
   private readonly tailMat: THREE.MeshStandardMaterial;
   private readonly flames: THREE.Mesh[] = [];
   private rotorMain: THREE.Mesh | null = null;
+  private cessnaPropeller: THREE.Mesh | null = null;
   private pearlMat!: THREE.MeshStandardMaterial;
   private baseWing: THREE.Mesh | null = null;
   private spoilerLow: THREE.Group | null = null;
@@ -216,6 +218,11 @@ export class VehicleModel {
     addMesh(buildMotorcycleGeometry(), this.motoGroup, -0.46);
     // Flugzeuge: Fahrwerksräder auf die Fahrwerkshöhe des Physik-Chassis bringen.
     addMesh(buildCessnaGeometry(), this.cessnaGroup, 1.11);
+    const propMesh = new THREE.Mesh(buildCessnaPropellerGeometry(), mat);
+    propMesh.position.y = 1.11;
+    propMesh.castShadow = true;
+    this.cessnaGroup.add(propMesh);
+    this.cessnaPropeller = propMesh;
     addMesh(buildJetGeometry(), this.jetGroup, 1.56);
     // Boote: Ursprung liegt auf der Wasserlinie.
     for (const style of ['sailboat', 'motorboat', 'yacht-s', 'yacht-l'] as const) {
@@ -584,6 +591,10 @@ export class VehicleModel {
     if (this.rotorMain) {
       this.rotorAngle += dt * (12 + state.thrust * 26);
       this.rotorMain.rotation.y = this.rotorAngle;
+    }
+    // Cessna: Propeller dreht mit dem Motor.
+    if (this.cessnaPropeller) {
+      this.cessnaPropeller.rotation.z += dt * (24 + Math.abs(state.speed) * 1.8 + state.thrust * 30);
     }
 
     // Auto-Düsen: im Flug sichtbar, Leuchten pulsieren mit dem Schub.

@@ -13,6 +13,7 @@ export class ThirdPersonCamera {
   yaw = 0;
   pitch = 0.26;
   distance = 7.5;
+  aim = false;
 
   readonly focusPoint = new THREE.Vector3();
   private readonly camPos = new THREE.Vector3();
@@ -47,16 +48,24 @@ export class ThirdPersonCamera {
   }
 
   update(dt: number, focus: THREE.Vector3): void {
-    this.focusPoint.set(focus.x, focus.y + 1.55, focus.z);
+    const aiming = this.aim;
+    // Beim Zielen leicht über die Schulter schauen (Charakter blockiert nicht).
+    const rightX = Math.cos(this.yaw);
+    const rightZ = -Math.sin(this.yaw);
+    const focusX = aiming ? focus.x + rightX * 0.45 : focus.x;
+    const focusZ = aiming ? focus.z + rightZ * 0.45 : focus.z;
+    const focusY = aiming ? focus.y + 1.4 : focus.y + 1.55;
+    this.focusPoint.set(focusX, focusY, focusZ);
 
+    const effDistance = aiming ? Math.min(this.distance, 4.0) : this.distance;
     const cp = Math.cos(this.pitch);
     const sp = Math.sin(this.pitch);
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
 
-    let desiredX = this.focusPoint.x - fx * cp * this.distance;
-    let desiredZ = this.focusPoint.z - fz * cp * this.distance;
-    let desiredY = this.focusPoint.y + sp * this.distance;
+    let desiredX = this.focusPoint.x - fx * cp * effDistance;
+    let desiredZ = this.focusPoint.z - fz * cp * effDistance;
+    let desiredY = this.focusPoint.y + sp * effDistance;
     const b = this.bounds;
     if (b) {
       desiredX = Math.min(b.maxX, Math.max(b.minX, desiredX));

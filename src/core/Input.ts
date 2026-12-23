@@ -39,6 +39,7 @@ export class Input {
   private wheel = 0;
   private fireQueued = false;
   private punchQueued = false;
+  private rightDown = false;
 
   // Gamepad (Standardbelegung, wird ab Meilenstein 5 frei belegbar).
   private padPrev: boolean[] = [];
@@ -57,6 +58,7 @@ export class Input {
     window.addEventListener('blur', this.onBlur);
     document.addEventListener('mousemove', this.onMouseMove);
     document.addEventListener('mousedown', this.onMouseDown);
+    document.addEventListener('mouseup', this.onMouseUp);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -129,6 +131,11 @@ export class Input {
     const p = this.punchQueued;
     this.punchQueued = false;
     return p;
+  }
+
+  /** Rechte Maustaste gehalten (Zielen mit Waffe). */
+  isAiming(): boolean {
+    return this.rightDown;
   }
 
   /** Achsen des linken Analogsticks (x = rechts, z = vor). */
@@ -211,6 +218,7 @@ export class Input {
 
   private onBlur = (): void => {
     this.down.clear();
+    this.rightDown = false;
   };
 
   private onMouseMove = (e: MouseEvent): void => {
@@ -221,13 +229,18 @@ export class Input {
 
   private onMouseDown = (e: MouseEvent): void => {
     if (this.pointerLocked && e.button === 0) this.fireQueued = true;
+    if (e.button === 2) this.rightDown = true;
+  };
+
+  private onMouseUp = (e: MouseEvent): void => {
+    if (e.button === 2) this.rightDown = false;
   };
 
   private onPointerLockChange = (): void => {
     const locked = document.pointerLockElement === this.canvas;
     if (locked === this.pointerLocked) return;
     this.pointerLocked = locked;
-    if (!locked) this.down.clear();
+    if (!locked) { this.down.clear(); this.rightDown = false; }
     this.onLockChange?.(locked);
   };
 

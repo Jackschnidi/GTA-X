@@ -16,9 +16,7 @@ const MELEE_RANGE = 2.1;
 const RUN_SPEED = 6.4;
 const COP_DEAD_DESPAWN_MS = 6000;
 const SHOOT_COOLDOWN_MS = 1100;
-const MELEE_COOLDOWN_MS = 850;
 const SHOT_DAMAGE = 9;
-const MELEE_DAMAGE = 7;
 
 interface Officer {
   active: boolean;
@@ -51,6 +49,7 @@ export class PoliceSystem {
   private spawnTimer = 0;
   private shotCrimeUntil = 0;
   private onPlayerDamage: ((dmg: number) => void) | null = null;
+  private onShot: ((ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, color: number, speed: number) => void) | null = null;
   private playerInVehicle = false;
   private readonly obstacles: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
 
@@ -130,6 +129,11 @@ export class PoliceSystem {
   /** Spieler sitzt im Fahrzeug: Polizei trifft deutlich seltener. */
   setPlayerInVehicle(inVehicle: boolean): void {
     this.playerInVehicle = inVehicle;
+  }
+
+  /** Visueller Schuss (kurzer Schweif) für Polizeischüsse. */
+  setShotHandler(handler: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, color: number, speed: number) => void): void {
+    this.onShot = handler;
   }
 
   /**
@@ -233,13 +237,18 @@ export class PoliceSystem {
 
   update(dt: number, nowMs: number, playerX: number, playerZ: number): void {
     // Sichtkontakt und Sterne-Abbau (GTA-Prinzip: aus Sichtfeld verschwinden).
-    let nearest = Infinity;
+    // Sichtkontakt nur, wenn ein Polizist in Reichweite UND Sichtlinie hat
+    // (keine Wände/Gebäude dazwischen) – sonst „wissen“ sie nicht, wo man ist.
+    let seenNow = false;
     for (const o of this.officers) {
       if (!o.active || o.dead) continue;
       const d = Math.hypot(o.x - playerX, o.z - playerZ);
-      if (d < nearest) nearest = d;
+      if (d < VISION_RANGE && this.hasLineOfSight(o.x, o.z, playerX, playerZ)) {
+        seenNow = true;
+        break;
+      }
     }
-    this.seen = this.wanted > 0 && nearest < VISION_RANGE;
+    this.seen = this.wanted > 0 && seenNow;
     if (this.wanted > 0) {
       if (this.seen) {
         this.evadeTimer = 0;
@@ -252,10 +261,13 @@ export class PoliceSystem {
           if (this.wanted === 0) this.clearWanted();
         }
       }
-      this.spawnTimer -= dt;
-      if (this.spawnTimer <= 0 && this.activeCount < Math.min(MAX_OFFICERS, 1 + this.wanted * 2)) {
-        this.spawnTimer = 1.6;
-        this.ensureOfficers(playerX, playerZ);
+      // Verstärkung nur rufen, wenn man gesehen wird – nicht, wenn man sich versteckt.
+      if (this.seen) {
+        this.spawnTimer -= dt;
+        if (this.spawnTimer <= 0 && this.activeCount < Math.min(MAX_OFFICERS, 1 + this.wanted * 2)) {
+          this.spawnTimer = 1.6;
+          this.ensureOfficers(playerX, playerZ);
+        }
       }
     }
 
@@ -282,6 +294,15 @@ export class PoliceSystem {
       if (this.wanted === 0) {
         o.active = false;
         o.group.visible = false;
+        continue;
+      }
+
+      // Wenn man nicht gesehen wird, verfolgen sie nicht (und greifen nicht an).
+      if (!this.seen) {
+        o.legL.rotation.x = 0;
+        o.legR.rotation.x = 0;
+        o.group.position.set(o.x, 0, o.z);
+        o.group.rotation.set(0, o.yaw, 0);
         continue;
       }
 
@@ -316,6 +337,14 @@ export class PoliceSystem {
             o.lastAttack = nowMs;
             // Keine Treffer durch Gebäude.
             if (this.hasLineOfSight(o.x, o.z, playerX, playerZ)) {
+              // Kurzer Schuss-Schweif (auch für Polizei).
+              if (this.onShot) {
+                const dx = playerX - o.x;
+                const dz = playerZ - o.z;
+                const dy = 1.2 - 1.2;
+                const len = Math.hypot(dx, dy, dz) || 1;
+                this.onShot(o.x, 1.2, o.z, dx / len, dy / len, dz / len, 0xff5555, 130);
+              }
               // Tiefe Trefferchance: nicht jeder Schuss trifft, im Fahrzeug noch seltener.
               const base = Math.min(0.42, 0.2 + this.wanted * 0.04);
               const chance = this.playerInVehicle ? base * 0.3 : base;
@@ -324,14 +353,8 @@ export class PoliceSystem {
               }
             }
           }
-        } else if (d < MELEE_RANGE) {
-          if (nowMs - o.lastAttack > MELEE_COOLDOWN_MS) {
-            o.lastAttack = nowMs;
-            if (this.hasLineOfSight(o.x, o.z, playerX, playerZ)) {
-              this.onPlayerDamage(MELEE_DAMAGE);
-            }
-          }
         }
+        // Nahkampf verursacht keinen Schaden (nur Schüsse zählen).
       }
     }
   }

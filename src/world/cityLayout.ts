@@ -402,7 +402,8 @@ export function allColliders(): ColliderBox[] {
     if (b === CLUB_SITE.building || b === WORKSHOP_SITE.building) continue;
     const bottom = b.bottom ?? 0;
     let top = b.h;
-    if (b.kind === 'tower') top = b.h + 3.0;
+    // Gestufte Türme: die breiteste (unterste) Stufe reicht bis zur Maximalhöhe.
+    if (b.kind === 'tower') top = b.h + 4.0;
     if (b.kind === 'modern' && b.w > 12 && b.d > 12) top = b.h + 0.5;
     out.push({ minX: b.x - b.w / 2, maxX: b.x + b.w / 2, minZ: b.z - b.d / 2, maxZ: b.z + b.d / 2, bottom, top: bottom + top });
   }
