@@ -15,7 +15,7 @@ const SHOP_STYLE: Record<string, { label: string; color: string }> = {
   weapons: { label: 'W', color: '#ff5a4a' },
   clothes: { label: 'C', color: '#ff3fd0' },
   tuning: { label: 'T', color: '#7cff6b' },
-  kiosk: { label: 'K', color: '#ffb454' },
+  kiosk: { label: 'M', color: '#ffb454' },
   food: { label: 'F', color: '#ff9f43' },
 };
 
@@ -63,6 +63,9 @@ export class Minimap {
     c.fillRect(px(LAND_RECT.x0), px(LAND_RECT.z0), px(LAND_RECT.x1) - px(LAND_RECT.x0), px(LAND_RECT.z1) - px(LAND_RECT.z0));
     c.fillStyle = '#6b522f';
     c.fillRect(px(HARBOR.pad.x0), px(HARBOR.pad.z0), px(HARBOR.pad.x1) - px(HARBOR.pad.x0), px(HARBOR.pad.z1) - px(HARBOR.pad.z0));
+    // Brücke vom Ufer zur Plattform.
+    c.fillStyle = '#8a7550';
+    c.fillRect(px(HARBOR.bridge.x0), px(HARBOR.bridge.z0), px(HARBOR.bridge.x1) - px(HARBOR.bridge.x0), px(HARBOR.bridge.z1) - px(HARBOR.bridge.z0));
     c.fillStyle = '#8b95a8';
     c.fillRect(px(FREIGHTER.x - FREIGHTER.halfLength), px(FREIGHTER.z - FREIGHTER.halfWidth), px(FREIGHTER.x + FREIGHTER.halfLength) - px(FREIGHTER.x - FREIGHTER.halfLength), px(FREIGHTER.z + FREIGHTER.halfWidth) - px(FREIGHTER.z - FREIGHTER.halfWidth));
 

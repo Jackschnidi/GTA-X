@@ -54,6 +54,30 @@ class Buf {
     this.quad(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, r, g, b);
     this.quad(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0, 0, -1, r, g, b);
   }
+  private triFace(
+    ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number,
+    nx: number, ny: number, nz: number, r: number, g: number, b: number,
+  ): void {
+    this.pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    this.nor.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    this.col.push(r, g, b, r, g, b, r, g, b);
+  }
+  /** Freie Flaeche (Viereck) mit automatischer Normale; a-b-c-d von aussen gesehen im Uhrzeigersinn. */
+  poly(
+    a: [number, number, number], b: [number, number, number], c: [number, number, number], d: [number, number, number],
+    color: number,
+  ): void {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    const col = new THREE.Color(color);
+    this.triFace(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], nx, ny, nz, col.r, col.g, col.b);
+    this.triFace(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], nx, ny, nz, col.r, col.g, col.b);
+  }
   build(): THREE.BufferGeometry {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -122,7 +146,7 @@ export class HarborSystem {
     panel.addEventListener('mousedown', (e) => e.stopPropagation());
     const title = document.createElement('div');
     title.style.cssText = 'font-size:18px;font-weight:800;letter-spacing:0.04em;color:#2fe0ff;margin-bottom:2px';
-    title.textContent = 'Bootshändler · Hafen';
+    title.textContent = 'Bootshaus · Hafen';
     const money = document.createElement('div');
     money.style.cssText = 'font-size:13px;margin-bottom:8px;font-variant-numeric:tabular-nums';
     const list = document.createElement('div');
@@ -175,142 +199,271 @@ export class HarborSystem {
 
   private buildExterior(): void {
     const gx = this.exteriorGroup;
+    // o = matte Flaechen (Holz, Beton, Stahl, Ziegel, Dach); g = warmes Licht.
     const o = new Buf();
     const g = new Buf();
     const P = HARBOR.pad;
-    const WOOD = 0x7a6448;
-    const WOOD2 = 0x8a7254;
-    const STEEL = 0x2c3648;
-    const DARK = 0x1c2432;
-    const CYAN = 0x2fe0ff;
-    const AMBER = 0xffb454;
+    const BR = HARBOR.bridge;
+    const WOOD = [0x7a5f45, 0x84694d, 0x6f5640] as const;
+    const STEEL = 0x3a424d;
+    const DARK = 0x232830;
+    const RAIL = 0x7d858e;
+    const CONCRETE = 0x8a8c8e;
+    const SLATE = 0x3d4248;
 
-    // --- Plattform: Stahlrahmen + Holzplanken.
-    o.box(P.x0, P.x1, DECK - 0.28, DECK - 0.12, P.z0, P.z1, STEEL);
+    // --- Plattform: Stahlrahmen + Holzplanken (drei Holztoene, leichte Variation).
+    o.box(P.x0, P.x1, DECK - 0.3, DECK - 0.12, P.z0, P.z1, STEEL);
+    let plank = 0;
     for (let z = P.z0; z < P.z1; z += 2.6) {
-      o.box(P.x0 + 0.4, P.x1 - 0.4, DECK - 0.12, DECK, z, Math.min(P.z1, z + 2.3), ((z / 2.6) | 0) % 2 === 0 ? WOOD : WOOD2);
+      o.box(P.x0 + 0.5, P.x1 - 0.5, DECK - 0.12, DECK, z, Math.min(P.z1, z + 2.3), WOOD[plank % 3]!);
+      plank++;
     }
-    // Stützen in den Boden/Meeresgrund.
-    for (let x = 40; x <= 340; x += 30) {
-      o.box(x - 0.5, x + 0.5, -12, DECK - 0.28, P.z0 + 4, P.z0 + 5, DARK);
-      o.box(x - 0.5, x + 0.5, -12, DECK - 0.28, P.z1 - 5, P.z1 - 4, DARK);
-    }
-    // Geländer an West-, Ost- und Nordkante.
-    const rail = (x0: number, z0: number, x1: number, z1: number): void => {
-      o.box(x0, x1, DECK + 0.95, DECK + 1.05, z0, z1, 0x9aa6b8);
-      o.box(x0, x1, DECK + 0.45, DECK + 0.5, z0, z1, 0x6b7688);
-    };
-    rail(P.x0 + 0.1, P.z0, P.x0 + 0.25, P.z1);
-    rail(P.x1 - 0.25, P.z0, P.x1 - 0.1, P.z1);
-    rail(P.x0 + 0.1, P.z0, P.x1 - 0.1, P.z0 + 0.15);
-    for (let x = P.x0 + 4; x < P.x1; x += 10) {
-      o.box(x - 0.12, x + 0.12, DECK, DECK + 1.0, P.z0 + 0.02, P.z0 + 0.22, 0x9aa6b8);
-    }
-    // Poller entlang der Südkante.
-    for (let x = 34; x <= 352; x += 22) {
-      o.box(x - 0.28, x + 0.28, DECK, DECK + 0.55, P.z1 - 0.9, P.z1 - 0.34, DARK);
-      g.box(x - 0.32, x + 0.32, DECK + 0.55, DECK + 0.64, P.z1 - 0.94, P.z1 - 0.3, AMBER);
-    }
-    // Laternen an der Südkante.
-    for (const lx of [40, 112, 190, 266, 346]) {
-      o.box(lx - 0.12, lx + 0.12, DECK, DECK + 6.4, P.z1 - 2.4, P.z1 - 2.16, STEEL);
-      o.box(lx - 0.5, lx + 0.5, DECK + 6.4, DECK + 6.6, P.z1 - 2.8, P.z1 - 1.8, STEEL);
-      g.box(lx - 0.34, lx + 0.34, DECK + 6.22, DECK + 6.42, P.z1 - 2.7, P.z1 - 1.9, 0xffe2b0);
+    // Stuetzen in den Meeresgrund + Laengsstreben.
+    for (let x = 42; x <= 344; x += 30) {
+      for (const z of [P.z0 + 4, P.z1 - 5]) {
+        o.box(x - 0.45, x + 0.45, -14, DECK - 0.3, z - 0.45, z + 0.45, DARK);
+      }
+      o.box(x - 0.25, x + 0.25, DECK - 1.7, DECK - 1.2, P.z0 + 4, P.z1 - 5, STEEL);
     }
 
-    // --- Stege (Finger) + Extra-Laufstege zu den Booten.
-    for (const pier of HARBOR.piers) {
-      o.box(pier.x0, pier.x1, DECK - 0.22, DECK, pier.z0, pier.z1, WOOD);
-      o.box(pier.x0 + 0.3, pier.x0 + 1.1, DECK, DECK + 0.9, pier.z1 - 1.4, pier.z1 - 0.6, DARK);
-      o.box(pier.x1 - 1.1, pier.x1 - 0.3, DECK, DECK + 0.9, pier.z1 - 1.4, pier.z1 - 0.6, DARK);
-      g.box(pier.x0, pier.x1, DECK - 0.06, DECK + 0.02, pier.z1 - 0.12, pier.z1, CYAN);
+    // Gelaender: Pfosten, Handlauf, Mittelholm.
+    const railAlongZ = (x: number, z0: number, z1: number): void => {
+      o.box(x - 0.06, x + 0.06, DECK + 1.02, DECK + 1.1, z0, z1, RAIL);
+      o.box(x - 0.04, x + 0.04, DECK + 0.54, DECK + 0.6, z0, z1, RAIL);
+      for (let z = Math.ceil((z0 + 0.3) / 2.6) * 2.6; z < z1; z += 2.6) {
+        o.box(x - 0.05, x + 0.05, DECK, DECK + 1.02, z - 0.05, z + 0.05, RAIL);
+      }
+    };
+    const railAlongX = (z: number, x0: number, x1: number): void => {
+      o.box(x0, x1, DECK + 1.02, DECK + 1.1, z - 0.06, z + 0.06, RAIL);
+      o.box(x0, x1, DECK + 0.54, DECK + 0.6, z - 0.04, z + 0.04, RAIL);
+      for (let x = Math.ceil((x0 + 0.3) / 2.6) * 2.6; x < x1; x += 2.6) {
+        o.box(x - 0.05, x + 0.05, DECK, DECK + 1.02, z - 0.05, z + 0.05, RAIL);
+      }
+    };
+    railAlongZ(P.x0 + 0.2, P.z0, P.z1);
+    railAlongZ(P.x1 - 0.2, P.z0, P.z1);
+    // Nordkante mit Oeffnung fuer die Bruecke (x = BR.x0..BR.x1).
+    railAlongX(P.z0 + 0.16, P.x0 + 0.1, BR.x0 - 0.25);
+    railAlongX(P.z0 + 0.16, BR.x1 + 0.25, P.x1 - 0.1);
+
+    // Poller entlang der Suedkante (vor der Frachter-Nische ausgespart).
+    for (let x = 36; x <= 350; x += 22) {
+      if (Math.abs(x - FREIGHTER.door.x) < 3.2) continue;
+      o.box(x - 0.24, x + 0.24, DECK, DECK + 0.6, P.z1 - 0.95, P.z1 - 0.47, 0x2c3138);
+      o.box(x - 0.3, x + 0.3, DECK + 0.6, DECK + 0.68, P.z1 - 1.0, P.z1 - 0.42, 0x3a4048);
     }
+    // Laternen mit warmweissem Licht.
+    const lamp = (lx: number, lz: number): void => {
+      o.box(lx - 0.1, lx + 0.1, DECK, DECK + 5.2, lz - 0.1, lz + 0.1, 0x2a2f36);
+      o.box(lx - 0.34, lx + 0.34, DECK + 5.2, DECK + 5.32, lz - 0.34, lz + 0.34, 0x2a2f36);
+      o.box(lx - 0.28, lx + 0.28, DECK + 4.9, DECK + 5.2, lz - 0.28, lz + 0.28, 0xfff0d2);
+      g.box(lx - 0.2, lx + 0.2, DECK + 4.96, DECK + 5.14, lz - 0.2, lz + 0.2, 0xffe2b0);
+    };
+    for (const lx of [40, 112, 190, 266, 346]) lamp(lx, P.z1 - 2.4);
+    for (const lx of [52, 100, 238, 330]) lamp(lx, P.z0 + 2.4);
+
+    // --- Stege (Finger) aus Holz.
+    for (const pier of HARBOR.piers) {
+      o.box(pier.x0, pier.x1, DECK - 0.22, DECK, pier.z0, pier.z1, 0x7a5f45);
+      o.box(pier.x0, pier.x1, DECK - 0.27, DECK - 0.22, pier.z1 - 0.45, pier.z1, 0x55412f);
+      for (const px of [pier.x0 + 0.7, pier.x1 - 0.7]) {
+        o.box(px - 0.16, px + 0.16, DECK, DECK + 0.55, pier.z1 - 1.25, pier.z1 - 0.93, 0x2c3138);
+      }
+    }
+    // Laufstege vom Plattformrand zu den Booten.
     for (const b of BOATS) {
       const mx = b.mooring.x;
-      // Laufsteg vom Plattformrand bis direkt neben das Boot.
-      o.box(mx - 1.5, mx + 1.5, DECK - 0.2, DECK, P.z1, b.mooring.z - 3.2, WOOD2);
-      for (const px of [mx - 1.7, mx + 1.4]) {
+      const wz = b.mooring.z - 3.2;
+      o.box(mx - 1.5, mx + 1.5, DECK - 0.2, DECK, P.z1, wz, 0x84694d);
+      o.box(mx - 1.64, mx - 1.5, DECK - 0.2, DECK + 0.05, P.z1, wz, 0x55412f);
+      o.box(mx + 1.5, mx + 1.64, DECK - 0.2, DECK + 0.05, P.z1, wz, 0x55412f);
+      for (const px of [mx - 1.55, mx + 1.25]) {
         o.box(px, px + 0.3, -10, DECK - 0.2, b.mooring.z - 4, b.mooring.z - 3.5, DARK);
       }
-      g.box(mx - 1.5, mx + 1.5, DECK - 0.05, DECK + 0.03, b.mooring.z - 3.35, b.mooring.z - 3.2, AMBER);
     }
 
-    // --- Lagerhütten.
-    const shed = (x0: number, x1: number, z0: number, z1: number, h: number, color: number): void => {
-      o.box(x0, x1, DECK, DECK + h, z0, z1, color);
-      o.box(x0 - 0.4, x1 + 0.4, DECK + h, DECK + h + 0.5, z0 - 0.4, z1 + 0.4, 0x4b556e);
-      g.box(x0, x1, DECK + h + 0.5, DECK + h + 0.68, z0 - 0.42, z1 + 0.42, CYAN);
-      g.box((x0 + x1) / 2 - 1.6, (x0 + x1) / 2 + 1.6, DECK + 1.4, DECK + 2.6, z0 - 0.08, z0 + 0.02, 0xffd9a0);
-      g.box((x0 + x1) / 2 - 1.6, (x0 + x1) / 2 + 1.6, DECK + 1.4, DECK + 2.6, z1 - 0.02, z1 + 0.08, 0xffd9a0);
-    };
-    shed(296, 344, 1056, 1086, 6.2, 0x3a4258);
-    shed(28, 56, 1050, 1072, 4.6, 0x4a3d6b);
-    // Kisten und Fässer.
-    const crate = (cx: number, cz: number, s: number, color: number): void => {
-      o.box(cx - s / 2, cx + s / 2, DECK, DECK + s, cz - s / 2, cz + s / 2, color);
-      g.box(cx - s / 2, cx + s / 2, DECK + s * 0.45, DECK + s * 0.55, cz - s / 2 - 0.03, cz + s / 2 + 0.03, 0x2b3444);
-    };
-    crate(96, 1060, 2.2, 0x8a5a3a);
-    crate(99.5, 1062, 1.7, 0x3f6b8a);
-    crate(102, 1058.5, 1.9, 0x7a4b6e);
-    crate(285, 1094, 2.0, 0x8a5a3a);
-    crate(288.4, 1095.4, 1.5, 0x3f8a6b);
-    crate(44, 1098, 1.8, 0x8a7a3a);
+    // --- Bruecke vom Ufer zur Plattform: Rampe (z0 -> rampEnd) und Deck (rampEnd -> z1).
+    const ASPHALT = 0x34373d;
+    const yRamp = (z: number): number => (z <= BR.rampEnd ? DECK * Math.max(0, (z - BR.z0) / (BR.rampEnd - BR.z0)) : DECK);
+    const rampY0 = yRamp(BR.z0);
+    const rampY1 = yRamp(BR.rampEnd);
+    o.poly([BR.x0, rampY0, BR.z0], [BR.x0, rampY1, BR.rampEnd], [BR.x1, rampY1, BR.rampEnd], [BR.x1, rampY0, BR.z0], ASPHALT);
+    o.poly([BR.x0, rampY0 - 0.32, BR.z0], [BR.x0, rampY1 - 0.32, BR.rampEnd], [BR.x0, rampY1, BR.rampEnd], [BR.x0, rampY0, BR.z0], STEEL);
+    o.poly([BR.x1, rampY0 - 0.32, BR.z0], [BR.x1, rampY0, BR.z0], [BR.x1, rampY1, BR.rampEnd], [BR.x1, rampY1 - 0.32, BR.rampEnd], STEEL);
+    o.poly([BR.x0, rampY0 - 0.32, BR.z0], [BR.x1, rampY0 - 0.32, BR.z0], [BR.x1, rampY1 - 0.32, BR.rampEnd], [BR.x0, rampY1 - 0.32, BR.rampEnd], STEEL);
+    // Deck.
+    o.box(BR.x0, BR.x1, DECK - 0.34, DECK - 0.02, BR.rampEnd, BR.z1, STEEL);
+    o.box(BR.x0 + 0.35, BR.x1 - 0.35, DECK - 0.02, DECK + 0.01, BR.rampEnd, BR.z1, ASPHALT);
+    // Randsteine auf dem Deck.
+    o.box(BR.x0, BR.x0 + 0.35, DECK - 0.02, DECK + 0.24, BR.rampEnd, BR.z1, CONCRETE);
+    o.box(BR.x1 - 0.35, BR.x1, DECK - 0.02, DECK + 0.24, BR.rampEnd, BR.z1, CONCRETE);
+    // Mittellinie auf dem Deck (helle Striche).
+    for (let z = BR.rampEnd + 2; z < BR.z1 - 1; z += 5) {
+      o.box(149.75, 150.25, DECK + 0.01, DECK + 0.025, z, Math.min(BR.z1 - 1, z + 2.4), 0xd9d9d2);
+    }
+    // Pfeiler und Querbalken der Bruecke.
+    for (const z of [1062, 1082, 1098, 1112, 1132, 1152, 1172]) {
+      const top = yRamp(z) - 0.34;
+      o.box(BR.x0 + 1.6, BR.x0 + 2.3, -14, top, z - 0.35, z + 0.35, DARK);
+      o.box(BR.x1 - 2.3, BR.x1 - 1.6, -14, top, z - 0.35, z + 0.35, DARK);
+      o.box(BR.x0 + 1.6, BR.x1 - 1.6, top - 0.45, top - 0.05, z - 0.22, z + 0.22, STEEL);
+    }
+    // Gelaender der Bruecke (Pfosten + schraege Handlaeufe).
+    for (let z = BR.z0 + 1; z <= BR.z1; z += 4) {
+      const by = yRamp(z);
+      o.box(BR.x0 + 0.1, BR.x0 + 0.22, by, by + 1.0, z - 0.06, z + 0.06, RAIL);
+      o.box(BR.x1 - 0.22, BR.x1 - 0.1, by, by + 1.0, z - 0.06, z + 0.06, RAIL);
+    }
+    const rz = [BR.z0, BR.rampEnd, BR.z1];
+    const ry = [yRamp(BR.z0) + 0.92, yRamp(BR.rampEnd) + 0.92, yRamp(BR.z1) + 0.92];
+    for (let i = 0; i < 2; i++) {
+      const z0 = rz[i]!, z1 = rz[i + 1]!, y0 = ry[i]!, y1 = ry[i + 1]!;
+      o.poly([BR.x0 + 0.16, y0, z0], [BR.x0 + 0.16, y0 + 0.12, z0], [BR.x0 + 0.16, y1 + 0.12, z1], [BR.x0 + 0.16, y1, z1], RAIL);
+      o.poly([BR.x1 - 0.16, y0, z0], [BR.x1 - 0.16, y1, z1], [BR.x1 - 0.16, y1 + 0.12, z1], [BR.x1 - 0.16, y0 + 0.12, z0], RAIL);
+      o.poly([BR.x0 + 0.16, y0 - 0.42, z0], [BR.x0 + 0.16, y0 - 0.36, z0], [BR.x0 + 0.16, y1 - 0.36, z1], [BR.x0 + 0.16, y1 - 0.42, z1], RAIL);
+      o.poly([BR.x1 - 0.16, y0 - 0.42, z0], [BR.x1 - 0.16, y1 - 0.42, z1], [BR.x1 - 0.16, y1 - 0.36, z1], [BR.x1 - 0.16, y0 - 0.36, z0], RAIL);
+    }
 
-    // --- Bootshändler-Kiosk.
-    const dx = HARBOR.dealer.x;
-    const dz = HARBOR.dealer.z;
-    o.box(dx - 6, dx + 6, DECK, DECK + 3.4, dz - 12, dz - 6, 0x1f4a5c);
-    o.box(dx - 6.4, dx + 6.4, DECK + 3.4, DECK + 3.8, dz - 12.4, dz - 5.6, 0x2fe0ff);
-    o.box(dx - 5.2, dx + 5.2, DECK, DECK + 1.1, dz - 6, dz - 5.2, 0xb9834a); // Theke
-    g.box(dx - 5.2, dx + 5.2, DECK + 1.1, DECK + 1.18, dz - 6.02, dz - 5.18, AMBER);
-    g.box(dx - 5.6, dx + 5.6, DECK + 2.2, DECK + 2.5, dz - 6.04, dz - 5.96, CYAN);
-    g.box(dx - 5.8, dx + 5.8, DECK + 0.6, DECK + 0.72, dz - 5.98, dz - 5.9, 0x7cff6b);
-    // Kleine Deko-Boote im Schaufenster.
-    o.box(dx - 4.6, dx - 1.2, DECK + 1.18, DECK + 1.5, dz - 8.2, dz - 7.0, 0xffffff);
-    o.box(dx - 4.0, dx - 1.8, DECK + 1.5, DECK + 1.9, dz - 7.9, dz - 7.3, 0xff6b6b);
-    o.box(dx + 1.2, dx + 4.6, DECK + 1.18, DECK + 1.5, dz - 8.2, dz - 7.0, 0xffffff);
-    o.box(dx + 1.8, dx + 4.0, DECK + 1.5, DECK + 1.9, dz - 7.9, dz - 7.3, 0x39e6ff);
+    // --- Lagerhuetten (Wellblech, Sockel, Rolltor, Dachueberstand).
+    const shed = (x0: number, x1: number, z0: number, z1: number, h: number, wall: number, roof: number): void => {
+      o.box(x0 - 0.15, x1 + 0.15, DECK, DECK + 0.35, z0 - 0.15, z1 + 0.15, 0x77797b);
+      o.box(x0, x1, DECK + 0.35, DECK + h, z0, z1, wall);
+      for (let x = x0 + 1.2; x < x1 - 0.4; x += 1.6) {
+        o.box(x, x + 0.12, DECK + 0.35, DECK + h, z1, z1 + 0.07, 0x4f5a60);
+        o.box(x, x + 0.12, DECK + 0.35, DECK + h, z0 - 0.07, z0, 0x4f5a60);
+      }
+      o.box(x0 - 0.5, x1 + 0.5, DECK + h, DECK + h + 0.28, z0 - 0.5, z1 + 0.5, roof);
+      o.box(x0 - 0.5, x1 + 0.5, DECK + h + 0.22, DECK + h + 0.4, z1 + 0.38, z1 + 0.5, 0x2f353b);
+      // Rolltor an der Suedseite.
+      const dx = (x0 + x1) / 2;
+      const doorTop = DECK + Math.min(3.9, h - 0.6);
+      o.box(dx - 3.2, dx + 3.2, DECK + 0.05, DECK + 0.32, z1, z1 + 0.1, 0x50565c);
+      o.box(dx - 3.0, dx + 3.0, DECK + 0.32, doorTop, z1, z1 + 0.08, 0x9aa0a6);
+      for (let y = DECK + 0.7; y < doorTop; y += 0.55) {
+        o.box(dx - 3.0, dx + 3.0, y, y + 0.06, z1 + 0.08, z1 + 0.12, 0x747a80);
+      }
+      if (h > 5) g.box(x0 + 1.6, x0 + 3.2, DECK + 2.4, DECK + 3.3, z1 + 0.02, z1 + 0.06, 0xd9c08c);
+    };
+    shed(36, 62, 1188, 1204, 4.6, 0x6a7a74, SLATE);
+    shed(296, 344, 1190, 1222, 6.2, 0x707a82, SLATE);
 
-    const opaque = new THREE.Mesh(o.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.1 }));
+    // Kisten und Faesser am Rand.
+    const crate = (cx: number, cz: number, sz: number, color: number): void => {
+      o.box(cx - sz / 2, cx + sz / 2, DECK, DECK + sz, cz - sz / 2, cz + sz / 2, color);
+      for (const ex of [cx - sz / 2, cx + sz / 2 - 0.1]) {
+        o.box(ex, ex + 0.1, DECK, DECK + sz, cz - sz / 2 - 0.02, cz + sz / 2 + 0.02, 0x5a4632);
+      }
+      o.box(cx - sz / 2, cx + sz / 2, DECK + sz - 0.12, DECK + sz, cz - sz / 2 - 0.02, cz + sz / 2 + 0.02, 0x5a4632);
+    };
+    const barrel = (cx: number, cz: number, color: number): void => {
+      o.box(cx - 0.4, cx + 0.4, DECK, DECK + 1.05, cz - 0.4, cz + 0.4, color);
+      o.box(cx - 0.44, cx + 0.44, DECK + 0.3, DECK + 0.4, cz - 0.44, cz + 0.44, 0x2c3138);
+      o.box(cx - 0.44, cx + 0.44, DECK + 0.75, DECK + 0.85, cz - 0.44, cz + 0.44, 0x2c3138);
+    };
+    crate(96, 1190, 2.2, 0x8a6a44);
+    crate(99.6, 1192, 1.7, 0x6d7f8c);
+    crate(102, 1188.6, 1.9, 0x8a7a5a);
+    crate(285, 1240, 2.0, 0x8a6a44);
+    crate(288.4, 1241.6, 1.5, 0x6d7f8c);
+    crate(40, 1250, 1.8, 0x8a7a5a);
+    barrel(45, 1251, 0x3f5568);
+    barrel(47, 1250, 0x5a4a3e);
+    barrel(300, 1244, 0x4a5a48);
+
+    // --- Bootshaus (Bootshandel): kleines Hafengebaeude mit Schaufenstern, Tuer und Schild.
+    const BX0 = 58, BX1 = 82, BZ0 = 1222, BZ1 = 1233, BH = 5.4;
+    const FR = 0xded6c4;
+    // Sockel und Ziegelwaende.
+    o.box(BX0 - 0.08, BX1 + 0.08, DECK, DECK + 0.55, BZ0 - 0.08, BZ1 + 0.08, 0x6f7072);
+    o.box(BX0, BX1, DECK + 0.55, DECK + BH, BZ0, BZ1, 0x8c5a46);
+    // Eckpfeiler (heller Putz) und Sturz ueber den Fenstern.
+    for (const px of [BX0, BX1 - 0.7]) {
+      o.box(px, px + 0.7, DECK + 0.55, DECK + BH, BZ1 - 0.1, BZ1 + 0.04, 0xd6cdb8);
+    }
+    o.box(BX0, BX1, DECK + 4.0, DECK + BH, BZ1, BZ1 + 0.06, 0x7a4c3a);
+    // Dach (flach, dunkler Schiefer) mit Ueberstand und Attika.
+    o.box(BX0 - 0.45, BX1 + 0.45, DECK + BH, DECK + BH + 0.32, BZ0 - 0.45, BZ1 + 0.95, SLATE);
+    o.box(BX0 - 0.45, BX1 + 0.45, DECK + BH + 0.32, DECK + BH + 0.5, BZ1 + 0.83, BZ1 + 0.95, 0x2b3036);
+    o.box(BX0 - 0.45, BX0 - 0.33, DECK + BH + 0.32, DECK + BH + 0.5, BZ0 - 0.45, BZ1 + 0.95, 0x2b3036);
+    o.box(BX1 + 0.33, BX1 + 0.45, DECK + BH + 0.32, DECK + BH + 0.5, BZ0 - 0.45, BZ1 + 0.95, 0x2b3036);
+    o.box(BX0 + 4, BX0 + 5, DECK + BH + 0.32, DECK + BH + 1.5, BZ0 + 4, BZ0 + 5, 0x5a5f66);
+    // Schaufenster links und rechts der Tuer (warm beleuchteter Innenraum + Silhouetten).
+    const winY0 = DECK + 1.25, winY1 = DECK + 3.7;
+    g.box(BX0 + 0.95, 68.7, winY0, winY1, BZ1 + 0.01, BZ1 + 0.03, 0xc9a26a);
+    g.box(71.3, BX1 - 0.95, winY0, winY1, BZ1 + 0.01, BZ1 + 0.03, 0xc9a26a);
+    o.box(BX0 + 2.0, BX0 + 6.0, winY0, winY0 + 1.1, BZ1 + 0.03, BZ1 + 0.06, 0x4a3a2c);
+    o.box(BX0 + 8.0, BX0 + 9.6, winY0, winY0 + 1.7, BZ1 + 0.03, BZ1 + 0.06, 0x4a3a2c);
+    o.box(73.6, 77.4, winY0, winY0 + 1.3, BZ1 + 0.03, BZ1 + 0.06, 0x4a3a2c);
+    o.box(78.6, 80.8, winY0, winY0 + 1.9, BZ1 + 0.03, BZ1 + 0.06, 0x4a3a2c);
+    // Fensterrahmen.
+    o.box(BX0 + 0.86, 68.74, winY0 - 0.12, winY0, BZ1, BZ1 + 0.1, FR);
+    o.box(BX0 + 0.86, 68.74, winY1, winY1 + 0.12, BZ1, BZ1 + 0.1, FR);
+    o.box(BX0 + 0.86, BX0 + 0.98, winY0, winY1, BZ1, BZ1 + 0.1, FR);
+    o.box(68.62, 68.74, winY0, winY1, BZ1, BZ1 + 0.1, FR);
+    for (const mx of [BX0 + 3.4, BX0 + 6.0]) o.box(mx - 0.06, mx + 0.06, winY0, winY1, BZ1 + 0.01, BZ1 + 0.09, FR);
+    o.box(71.26, 71.38, winY0 - 0.12, winY1 + 0.12, BZ1, BZ1 + 0.1, FR);
+    o.box(71.26, BX1 - 0.86, winY0 - 0.12, winY0, BZ1, BZ1 + 0.1, FR);
+    o.box(71.26, BX1 - 0.86, winY1, winY1 + 0.12, BZ1, BZ1 + 0.1, FR);
+    o.box(BX1 - 0.98, BX1 - 0.86, winY0, winY1, BZ1, BZ1 + 0.1, FR);
+    for (const mx of [73.9, 76.4]) o.box(mx - 0.06, mx + 0.06, winY0, winY1, BZ1 + 0.01, BZ1 + 0.09, FR);
+    // Tuer in der Mitte (x 68.8..71.2).
+    o.box(68.8, 71.2, DECK + 0.55, DECK + 3.45, BZ1 - 0.04, BZ1 + 0.08, 0x3c2c22);
+    o.box(68.9, 71.1, DECK + 1.45, DECK + 2.9, BZ1 + 0.08, BZ1 + 0.11, 0x5d8a94);
+    o.box(68.8, 68.92, DECK + 0.55, DECK + 3.45, BZ1, BZ1 + 0.12, FR);
+    o.box(71.08, 71.2, DECK + 0.55, DECK + 3.45, BZ1, BZ1 + 0.12, FR);
+    o.box(68.8, 71.2, DECK + 3.45, DECK + 3.57, BZ1, BZ1 + 0.12, FR);
+    o.box(70.9, 71.04, DECK + 1.9, DECK + 2.08, BZ1 + 0.08, BZ1 + 0.16, 0xc9b37a);
+    // Vordach ueber der Tuer.
+    o.box(67.4, 72.6, DECK + 3.5, DECK + 3.64, BZ1, BZ1 + 1.4, 0x2f4438);
+    o.box(67.5, 67.62, DECK + 3.1, DECK + 3.5, BZ1, BZ1 + 1.25, 0x2a2f36);
+    o.box(72.38, 72.5, DECK + 3.1, DECK + 3.5, BZ1, BZ1 + 1.25, 0x2a2f36);
+    // Fenster an der West- und Ostseite (dunkles Glas mit Rahmen).
+    for (const sx of [BX0 - 0.03, BX1 - 0.02]) {
+      o.box(sx, sx + 0.05, winY0, winY1, BZ0 + 2.2, BZ1 - 2.2, 0x3a5a62);
+      o.box(sx - 0.02, sx + 0.07, winY0 - 0.1, winY0, BZ0 + 2.1, BZ1 - 2.1, FR);
+      o.box(sx - 0.02, sx + 0.07, winY1, winY1 + 0.1, BZ0 + 2.1, BZ1 - 2.1, FR);
+    }
+
+    const opaque = new THREE.Mesh(o.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.06 }));
     opaque.name = 'HarborOpaque';
     opaque.castShadow = true;
     opaque.receiveShadow = true;
-    const glow = new THREE.Mesh(g.build(), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
-    glow.name = 'HarborNeon';
+    const glow = new THREE.Mesh(g.build(), new THREE.MeshBasicMaterial({ vertexColors: true }));
+    glow.name = 'HarborLights';
     gx.add(opaque, glow);
 
-    // Leuchtschild „BOOTSHÄNDLER“.
+    // Leuchtschild "BOOTSHANDEL" (kein Neon: dunkles Schild mit heller Schrift, leicht selbstleuchtend).
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 128;
+    canvas.width = 1024;
+    canvas.height = 192;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      ctx.fillStyle = '#07141f';
-      ctx.fillRect(0, 0, 512, 128);
-      ctx.strokeStyle = '#2fe0ff';
+      ctx.fillStyle = '#1c2a26';
+      ctx.fillRect(0, 0, 1024, 192);
+      ctx.strokeStyle = '#c9b98a';
       ctx.lineWidth = 6;
-      ctx.strokeRect(4, 4, 504, 120);
+      ctx.strokeRect(8, 8, 1008, 176);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '800 58px "Segoe UI", Arial, sans-serif';
-      ctx.shadowColor = '#2fe0ff';
-      ctx.shadowBlur = 16;
-      ctx.fillStyle = '#eafcff';
-      ctx.fillText('BOOTSHÄNDLER', 256, 52, 480);
-      ctx.shadowColor = '#ffb454';
-      ctx.fillStyle = '#ffb454';
-      ctx.font = '700 24px "Segoe UI", Arial, sans-serif';
-      ctx.fillText('SEGELBOOTE · MOTORBOOTE · JACHTEN', 256, 98, 480);
+      ctx.font = '800 92px Georgia, "Times New Roman", serif';
+      ctx.fillStyle = '#f1e7cf';
+      ctx.fillText('BOOTSHANDEL', 512, 82, 960);
+      ctx.fillStyle = '#c9b98a';
+      ctx.font = '600 30px "Segoe UI", Arial, sans-serif';
+      ctx.fillText('SEGELBOOTE · MOTORBOOTE · JACHTEN', 512, 150, 940);
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(9.5, 2.375),
-      new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, side: THREE.DoubleSide }),
+      new THREE.PlaneGeometry(8.2, 1.54),
+      new THREE.MeshStandardMaterial({
+        map: tex, roughness: 0.62, metalness: 0.08, side: THREE.DoubleSide,
+        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.5,
+      }),
     );
     sign.name = 'BoatDealerSign';
-    sign.position.set(dx, DECK + 5.2, dz - 5.8);
+    sign.position.set(70, DECK + 4.62, BZ1 + 0.1);
     gx.add(sign);
 
     // --- Schwimmende Boote an den Moorings (gekaufte und Demo-Boote).
@@ -328,7 +481,7 @@ export class HarborSystem {
       this.boats.set(b.style, grp);
     }
 
-    // --- Frachter „TITAN“: liegt am Steg, sieht aus wie nicht fahrbare Deko.
+    // --- Frachter "TITAN": liegt am Steg, sieht aus wie nicht fahrbare Deko.
     // rotation.y = -PI/2: lokale Luke an Backbord (x = -10) zeigt nach Norden zur Plattform,
     // das Deckshaus achtern (lokal -Z) liegt im Osten. Position um 9 m versetzt,
     // damit die Luke genau vor der Nische (x = 290) liegt.
@@ -366,8 +519,8 @@ export class HarborSystem {
     const WALL = 0x39424f;
     const FLOOR = 0x1d2530;
     const STEEL = 0x4a5563;
-    const CYAN = 0x2fe0ff;
-    const AMBER = 0xffb454;
+    const CYAN = 0x8ea3b4; // dezente Stahlblau-Markierung statt Neon
+    const AMBER = 0xc9b27a; // warmes Messing/Gelb
 
     const coll = (x0: number, x1: number, z0: number, z1: number, y0: number, y1: number): void => {
       this.interiorBoxes.push({
@@ -437,13 +590,13 @@ export class HarborSystem {
     opaque.name = 'FreighterInteriorOpaque';
     opaque.castShadow = true;
     opaque.receiveShadow = true;
-    const glow = new THREE.Mesh(gl.build(), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
+    const glow = new THREE.Mesh(gl.build(), new THREE.MeshBasicMaterial({ vertexColors: true }));
     glow.name = 'FreighterInteriorGlow';
     g.add(opaque, glow);
 
     const l1 = new THREE.PointLight(0xffe2c0, 34, 22, 1.5);
     l1.position.set(0, 3.8, 0.5);
-    const l2 = new THREE.PointLight(0x2fe0ff, 20, 16, 1.6);
+    const l2 = new THREE.PointLight(0xffd9a8, 14, 16, 1.6);
     l2.position.set(-4.5, 3.2, -3.5);
     g.add(l1, l2, new THREE.HemisphereLight(0xffe8d0, 0x33302a, 1.2));
   }
@@ -458,10 +611,13 @@ export class HarborSystem {
     const add = (minX: number, maxX: number, minZ: number, maxZ: number, bottom: number, top: number): void => {
       boxes.push({ minX, maxX, minZ, maxZ, bottom, top });
     };
-    // Kiosk, Lagerhütten.
-    add(HARBOR.dealer.x - 6.4, HARBOR.dealer.x + 6.4, HARBOR.dealer.z - 12.4, HARBOR.dealer.z - 5.6, DECK, DECK + 4.0);
-    add(296, 344, 1056, 1086, DECK, DECK + 6.8);
-    add(28, 56, 1050, 1072, DECK, DECK + 5.2);
+    // Bootshaus (Bootshandel) und Lagerhütten.
+    add(58, 82, 1222, 1233, DECK, DECK + 7.0);
+    add(296, 344, 1190, 1222, DECK, DECK + 6.8);
+    add(36, 62, 1188, 1204, DECK, DECK + 5.2);
+    // Brückengeländer (dünne Wände an beiden Seiten der Brücke).
+    add(HARBOR.bridge.x0 - 0.1, HARBOR.bridge.x0 + 0.25, HARBOR.bridge.z0, HARBOR.bridge.z1, DECK, DECK + 1.15);
+    add(HARBOR.bridge.x1 - 0.25, HARBOR.bridge.x1 + 0.1, HARBOR.bridge.z0, HARBOR.bridge.z1, DECK, DECK + 1.15);
     // Laufstege zu den Booten (begehbar).
     for (const b of BOATS) {
       add(b.mooring.x - 1.5, b.mooring.x + 1.5, P.z1 - 0.2, b.mooring.z - 3.1, DECK - 0.2, DECK);
@@ -697,7 +853,7 @@ export class HarborSystem {
         return;
       }
       if (onDeck && Math.hypot(px - DEALER_SPOT.x, pz - DEALER_SPOT.z) < 5.5) {
-        this.prompt = 'E – Bootshändler';
+        this.prompt = 'E – Bootshaus (Bootshandel)';
         return;
       }
       // Boote an den Moorings.

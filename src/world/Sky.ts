@@ -77,7 +77,7 @@ export class Sky {
     scene.add(this.sun);
     scene.add(this.sun.target);
 
-    this.hemi = new THREE.HemisphereLight(0xa9ccff, 0x4e5e3a, 0.8);
+    this.hemi = new THREE.HemisphereLight(0xbcd6ff, 0x6a6a5a, 1.15);
     scene.add(this.hemi);
 
     // --- Himmel als Hintergrund + Nebel

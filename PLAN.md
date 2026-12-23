@@ -272,3 +272,11 @@ Messung: `window.__eldorado.sample(sekunden)` misst FPS (Durchschnitt, 1-%-Low),
 - [x] Frachter „Titan“ am Hafen sieht wie Deko aus, hat einen versteckten Eingang (Nische) → Innenraum mit Brücke; am Helm E drücken und den Frachter aufs Meer fahren.
 - [x] Motorräder: fahren im Verkehr, drei stehen in der Stadt, ein Motorrad ist einsteigbar und fahrbar.
 - [x] Flieger: Cessna und Privatjet (geparkt am Flughafen, einsteigbar) mit eigener Flugphysik; Flugzeuge können nicht rückwärts fliegen (S = Luftbremse), Rollen am Boden mit A/D, Abheben erst mit genug Fahrt und gezogener Nase.
+
+## M9 – Realistische Optik, Hafen kürzer, Läden in Gebäuden
+
+- [x] Hafenplattform deutlich kürzer: z 1180..1300 (140 m statt 260 m), neue Brücke vom Ufer (Stufen-Rampe 1046→1100, Deck bis 1180) mit Geländer und Pfeilern; Stege 20 m; Bootshaus statt Kiosk; Requisiten neu platziert.
+- [x] Alle Läden stecken jetzt in bestehenden Stadthäusern (`SHOP_SITES`, `ShopDef.b`, Türnische in `allColliders()`), eigene realistische Ladenfronten (Schaufenster mit warmem Innenlicht, Türnische, Schild, Markisen), keine freistehenden Kiosk-Boxen mehr. Ladenfront-Prompt nur von der Strassenseite.
+- [x] Stadt ohne Neon: gedeckte Fassadenfarben, echte Fensterraster mit einem Teil beleuchteter Fenster, Vorhangfassaden, Sockelzonen, Dächer; realistische Strassen (Asphalt, weisse Linien, Zebrastreifen), Betongehsteige; Nexus-Turm, Brunnen, Tankstellen, Flughafen und Gleise neu gestaltet.
+- [x] Himmel, Nebel, Gelände- und Wasserfarben realistischer (blauer Himmel, grünes Gras, grauer Fels, beiger Sand, hellere Schatten).
+- [x] Höher aufgelöste Figuren (Spieler und Fussgänger: mehr Segmente, Köpfe/Haare/Hände/Schuhe, gedeckte Kleidung) und Fahrzeuge (Autos, Motorrad, Cessna, Jet, Boote, Frachter mit deutlich mehr Details; kein Neon-Unterbodenlicht).

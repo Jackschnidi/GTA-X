@@ -85,8 +85,12 @@ export class NpcSystem {
   private readonly npcs: Npc[] = [];
   private readonly paths: ClosedPath[];
   private readonly torso: THREE.InstancedMesh;
+  private readonly pelvis: THREE.InstancedMesh;
   private readonly head: THREE.InstancedMesh;
+  private readonly hair: THREE.InstancedMesh;
   private readonly legs: THREE.InstancedMesh;
+  private readonly arms: THREE.InstancedMesh;
+  private readonly shoes: THREE.InstancedMesh;
   private readonly rng = mulberry32(4711);
   private readonly curX: number[] = [];
   private readonly curZ: number[] = [];
@@ -96,6 +100,7 @@ export class NpcSystem {
   private readonly mPart = new THREE.Matrix4();
   private readonly mLocal = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
+  private readonly e = new THREE.Euler();
   private readonly vPos = new THREE.Vector3();
   private readonly vOne = new THREE.Vector3(1, 1, 1);
   private readonly s: PathSample = { x: 0, z: 0, tx: 0, tz: 1 };
@@ -104,30 +109,72 @@ export class NpcSystem {
     this.group.name = 'Npcs';
     this.paths = NPC_LOOPS.map((loop: LoopDef) => new ClosedPath(loop));
 
-    const torsoMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.05 });
-    const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.0 });
-    const legMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.0 });
+    const instMat = (roughness: number, metalness: number): THREE.MeshStandardMaterial =>
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness, metalness });
+    const torsoMat = instMat(0.82, 0.03);
+    const headMat = instMat(0.68, 0.02);
+    const legMat = instMat(0.86, 0.02);
+    const armMat = instMat(0.82, 0.03);
+    const hairMat = instMat(0.9, 0.0);
+    const shoeMat = instMat(0.7, 0.05);
 
-    const torsoGeo = new THREE.CapsuleGeometry(0.22, 0.42, 3, 8);
-    const headGeo = new THREE.SphereGeometry(0.17, 10, 8);
-    const legGeo = new THREE.CapsuleGeometry(0.09, 0.5, 2, 6);
-    legGeo.translate(0, -0.34, 0); // Drehpunkt oben (Hüfte)
+    // --- Geometrien (höhere Auflösung, realistische Proportionen; Ursprung = Füsse)
+    // Brustkorb / Jacke
+    const torsoGeo = new THREE.CapsuleGeometry(0.19, 0.34, 8, 18);
+    torsoGeo.scale(1.1, 1, 0.8);
+    torsoGeo.translate(0, 1.18, 0);
+    // Becken / Hose
+    const pelvisGeo = new THREE.CylinderGeometry(0.176, 0.162, 0.24, 18);
+    pelvisGeo.scale(1.04, 1, 0.82);
+    pelvisGeo.translate(0, 0.92, 0);
+    // Kopf
+    const headGeo = new THREE.SphereGeometry(0.112, 20, 16);
+    headGeo.scale(0.94, 1.12, 1.0);
+    headGeo.translate(0, 1.68, 0);
+    // Haare (Kappe)
+    const hairGeo = new THREE.SphereGeometry(0.118, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58);
+    hairGeo.scale(0.97, 1.12, 1.03);
+    hairGeo.translate(0, 1.69, 0);
+    // Bein (Drehpunkt oben an der Hüfte)
+    const legGeo = new THREE.CapsuleGeometry(0.08, 0.42, 6, 12);
+    legGeo.translate(0, -0.32, 0);
+    // Arm (Drehpunkt oben an der Schulter)
+    const armGeo = new THREE.CapsuleGeometry(0.055, 0.34, 6, 12);
+    armGeo.translate(0, -0.2, 0);
+    // Schuh
+    const shoeGeo = new THREE.BoxGeometry(0.115, 0.09, 0.28);
+    shoeGeo.translate(0, -0.67, 0.045);
 
     this.torso = new THREE.InstancedMesh(torsoGeo, torsoMat, count);
+    this.pelvis = new THREE.InstancedMesh(pelvisGeo, legMat, count);
     this.head = new THREE.InstancedMesh(headGeo, headMat, count);
+    this.hair = new THREE.InstancedMesh(hairGeo, hairMat, count);
     this.legs = new THREE.InstancedMesh(legGeo, legMat, count * 2);
+    this.arms = new THREE.InstancedMesh(armGeo, armMat, count * 2);
+    this.shoes = new THREE.InstancedMesh(shoeGeo, shoeMat, count * 2);
     this.torso.name = 'NpcTorsos';
+    this.pelvis.name = 'NpcPelvis';
     this.head.name = 'NpcHeads';
+    this.hair.name = 'NpcHair';
     this.legs.name = 'NpcLegs';
-    for (const mesh of [this.torso, this.head, this.legs]) {
+    this.arms.name = 'NpcArms';
+    this.shoes.name = 'NpcShoes';
+    for (const mesh of [this.torso, this.pelvis, this.head, this.hair, this.legs, this.arms, this.shoes]) {
       mesh.castShadow = true;
+      mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       this.group.add(mesh);
     }
 
-    const jackets = [0x2fe0d0, 0xff5a7a, 0xffd23f, 0x5fa8ff, 0xb06bff, 0xff8a3d, 0x3ddc84, 0xe8eef2, 0x2b3a4a, 0xff3fd0, 0x56c7ff, 0xa0d468];
+    // Gedeckte Alltagsfarben für Jacken, Hosen und Haare.
+    const jackets = [
+      0x3d5a80, 0x7a4a3a, 0x4f6b4a, 0x8a8f96, 0xb0a48a, 0x5c3d4a,
+      0x2f4858, 0xc46a3a, 0xd9d6cf, 0x394b3f, 0x6b5b4a, 0x8c3b3b,
+    ];
     const skins = [0xf2c9a0, 0xe0ac7e, 0xc68a5e, 0x9a6642, 0xf7d7b8, 0x7d5436];
     const pants = [0x1c2532, 0x2c3a4a, 0x3a3330, 0x23303d, 0x4a4f57, 0x2a2f3a];
+    const hairs = [0x1c1917, 0x2e2018, 0x4a3626, 0x6b5a48, 0x8a8a8a, 0x0f0f10, 0x5a3a28];
+    const shoes = [0x15171c, 0x2b2b2e, 0x3a3029, 0xd8d5cd, 0x1f2a3a];
     const col = new THREE.Color();
 
     for (let i = 0; i < count; i++) {
@@ -152,15 +199,23 @@ export class NpcSystem {
       this.curX.push(0);
       this.curZ.push(0);
 
-      this.torso.setColorAt(i, col.setHex(jackets[Math.floor(this.rng() * jackets.length)] ?? 0x2fe0d0).multiplyScalar(0.75 + this.rng() * 0.4));
+      const jacket = col.setHex(jackets[Math.floor(this.rng() * jackets.length)] ?? 0x3d5a80).multiplyScalar(0.82 + this.rng() * 0.3).clone();
+      this.torso.setColorAt(i, jacket);
+      this.arms.setColorAt(i * 2, jacket);
+      this.arms.setColorAt(i * 2 + 1, jacket);
       this.head.setColorAt(i, col.setHex(skins[Math.floor(this.rng() * skins.length)] ?? 0xf2c9a0));
+      this.hair.setColorAt(i, col.setHex(hairs[Math.floor(this.rng() * hairs.length)] ?? 0x1c1917));
       const pant = col.setHex(pants[Math.floor(this.rng() * pants.length)] ?? 0x1c2532);
+      this.pelvis.setColorAt(i, pant);
       this.legs.setColorAt(i * 2, pant);
       this.legs.setColorAt(i * 2 + 1, pant);
+      const shoeCol = col.setHex(shoes[Math.floor(this.rng() * shoes.length)] ?? 0x15171c);
+      this.shoes.setColorAt(i * 2, shoeCol);
+      this.shoes.setColorAt(i * 2 + 1, shoeCol);
     }
-    if (this.torso.instanceColor) this.torso.instanceColor.needsUpdate = true;
-    if (this.head.instanceColor) this.head.instanceColor.needsUpdate = true;
-    if (this.legs.instanceColor) this.legs.instanceColor.needsUpdate = true;
+    for (const mesh of [this.torso, this.pelvis, this.head, this.hair, this.legs, this.arms, this.shoes]) {
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
 
     // Anfangs alle sichtbar verstecken, bis update() die Matrizen setzt.
     this.hideAll();
@@ -188,13 +243,19 @@ export class NpcSystem {
     this.mBase.makeScale(0, 0, 0);
     for (let i = 0; i < this.npcs.length; i++) {
       this.torso.setMatrixAt(i, this.mBase);
+      this.pelvis.setMatrixAt(i, this.mBase);
       this.head.setMatrixAt(i, this.mBase);
+      this.hair.setMatrixAt(i, this.mBase);
       this.legs.setMatrixAt(i * 2, this.mBase);
       this.legs.setMatrixAt(i * 2 + 1, this.mBase);
+      this.arms.setMatrixAt(i * 2, this.mBase);
+      this.arms.setMatrixAt(i * 2 + 1, this.mBase);
+      this.shoes.setMatrixAt(i * 2, this.mBase);
+      this.shoes.setMatrixAt(i * 2 + 1, this.mBase);
     }
-    this.torso.instanceMatrix.needsUpdate = true;
-    this.head.instanceMatrix.needsUpdate = true;
-    this.legs.instanceMatrix.needsUpdate = true;
+    for (const mesh of [this.torso, this.pelvis, this.head, this.hair, this.legs, this.arms, this.shoes]) {
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   update(dt: number, timeMs: number, playerX = 0, playerZ = 0, onPlayerDamage?: (dmg: number) => void): void {
@@ -204,24 +265,34 @@ export class NpcSystem {
     for (let i = 0; i < n; i++) {
       const npc = this.npcs[i]!;
 
-      // Toter NPC: fallen, dann despawnen und neu spawnen.
+      // Toter NPC: liegt auf dem Boden, dann despawnen und neu spawnen.
       if (npc.state === 'dead') {
         if (timeMs - npc.deathTime > DEAD_DESPAWN_MS) {
           this.placeNpc(npc);
           continue;
         }
-        // Auf dem Boden liegend (rotiert).
         const x = this.curX[i]!;
         const z = this.curZ[i]!;
-        this.q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
-        this.vPos.set(x, 0.12, z);
+        this.e.set(-Math.PI / 2, 0, 0);
+        this.q.setFromEuler(this.e);
+        this.vPos.set(x, 0.16, z);
         this.mBase.compose(this.vPos, this.q, this.vOne);
-        this.mLocal.makeTranslation(0, 0, 0);
-        this.mPart.copy(this.mBase);
-        this.torso.setMatrixAt(i, this.mPart);
+        // Teile mit bereits eingebauter Höhe (Rumpf, Becken, Kopf, Haare).
+        this.torso.setMatrixAt(i, this.mBase);
+        this.pelvis.setMatrixAt(i, this.mBase);
         this.head.setMatrixAt(i, this.mBase);
-        this.legs.setMatrixAt(i * 2, this.mBase);
-        this.legs.setMatrixAt(i * 2 + 1, this.mBase);
+        this.hair.setMatrixAt(i, this.mBase);
+        // Gliedmassen: Ursprung an Hüfte/Schulter, daher lokal versetzt.
+        for (let side = 0; side < 2; side++) {
+          const sx = side === 0 ? -1 : 1;
+          this.mLocal.makeTranslation(sx * 0.1, 0.82, 0);
+          this.mPart.multiplyMatrices(this.mBase, this.mLocal);
+          this.legs.setMatrixAt(i * 2 + side, this.mPart);
+          this.shoes.setMatrixAt(i * 2 + side, this.mPart);
+          this.mLocal.makeTranslation(sx * 0.245, 1.45, 0);
+          this.mPart.multiplyMatrices(this.mBase, this.mLocal);
+          this.arms.setMatrixAt(i * 2 + side, this.mPart);
+        }
         continue;
       }
 
@@ -276,30 +347,34 @@ export class NpcSystem {
       this.vPos.set(x, 0, z);
       this.mBase.compose(this.vPos, this.q, this.vOne);
 
-      // Körper und Kopf (leichtes Wippen).
-      this.mLocal.makeTranslation(0, 1.15 + bob, 0);
+      // Rumpf, Becken, Kopf und Haare (leichtes Wippen).
+      this.mLocal.makeTranslation(0, bob, 0);
       this.mPart.multiplyMatrices(this.mBase, this.mLocal);
       this.torso.setMatrixAt(i, this.mPart);
-
-      this.mLocal.makeTranslation(0, 1.68 + bob * 1.4, 0);
-      this.mPart.multiplyMatrices(this.mBase, this.mLocal);
+      this.pelvis.setMatrixAt(i, this.mPart);
       this.head.setMatrixAt(i, this.mPart);
+      this.hair.setMatrixAt(i, this.mPart);
 
-      // Beine (Schwung um die Hüfte).
-      this.mLocal.makeRotationX(swing);
-      this.mLocal.setPosition(-0.11, 0.78, 0);
-      this.mPart.multiplyMatrices(this.mBase, this.mLocal);
-      this.legs.setMatrixAt(i * 2, this.mPart);
+      // Arme (Schwung um die Schulter, gegenläufig zu den Beinen) und Beine (um die Hüfte).
+      const armSwing = swing * 0.8;
+      for (let side = 0; side < 2; side++) {
+        const sx = side === 0 ? -1 : 1;
+        this.mLocal.makeRotationX(sx * armSwing);
+        this.mLocal.setPosition(sx * 0.245, 1.45 + bob, 0);
+        this.mPart.multiplyMatrices(this.mBase, this.mLocal);
+        this.arms.setMatrixAt(i * 2 + side, this.mPart);
 
-      this.mLocal.makeRotationX(-swing);
-      this.mLocal.setPosition(0.11, 0.78, 0);
-      this.mPart.multiplyMatrices(this.mBase, this.mLocal);
-      this.legs.setMatrixAt(i * 2 + 1, this.mPart);
+        this.mLocal.makeRotationX(sx * swing);
+        this.mLocal.setPosition(sx * 0.1, 0.82, 0);
+        this.mPart.multiplyMatrices(this.mBase, this.mLocal);
+        this.legs.setMatrixAt(i * 2 + side, this.mPart);
+        this.shoes.setMatrixAt(i * 2 + side, this.mPart);
+      }
     }
 
-    this.torso.instanceMatrix.needsUpdate = true;
-    this.head.instanceMatrix.needsUpdate = true;
-    this.legs.instanceMatrix.needsUpdate = true;
+    for (const mesh of [this.torso, this.pelvis, this.head, this.hair, this.legs, this.arms, this.shoes]) {
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   /** Strahl gegen aktive NPCs; der nächste Treffer wird für 7 s ausgeschaltet. */

@@ -101,14 +101,14 @@ export class TestTerrain {
     const nrm = geo.attributes.normal as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
 
-    const grassA = new THREE.Color(0x1f8a68);
-    const grassB = new THREE.Color(0x63c26b);
-    const rock = new THREE.Color(0x7a6bb0);
-    const sand = new THREE.Color(0xffb6d9);
-    const snow = new THREE.Color(0xe8f7ff);
-    const urbanA = new THREE.Color(0x33407a);
-    const urbanB = new THREE.Color(0x4a3d82);
-    const deep = new THREE.Color(0x2f5064);
+    const grassA = new THREE.Color(0x3f7a3a);
+    const grassB = new THREE.Color(0x6fa054);
+    const rock = new THREE.Color(0x8a8f96);
+    const sand = new THREE.Color(0xd9c79a);
+    const snow = new THREE.Color(0xf2f6fa);
+    const urbanA = new THREE.Color(0x8a8d90);
+    const urbanB = new THREE.Color(0x9a9c9e);
+    const deep = new THREE.Color(0x1d4a66);
     const c = new THREE.Color();
     const cu = new THREE.Color();
 
@@ -171,11 +171,11 @@ export class TestTerrain {
     const mesh = new THREE.Mesh(
       geo,
       new THREE.MeshStandardMaterial({
-        color: 0x1d6f9e,
-        roughness: 0.1,
-        metalness: 0.2,
+        color: 0x1b5f8a,
+        roughness: 0.08,
+        metalness: 0.15,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.9,
       }),
     );
     mesh.position.y = SEA_Y;
@@ -221,8 +221,8 @@ export class TestTerrain {
     leafCrown.name = 'LeafCrowns';
 
     const rng = mulberry32(1337);
-    const coniferTint = [new THREE.Color(0x2c6238), new THREE.Color(0x3f7d45), new THREE.Color(0x4f8f4a)];
-    const leafTint = [new THREE.Color(0x5a923e), new THREE.Color(0x7aa848), new THREE.Color(0x9bb84f)];
+    const coniferTint = [new THREE.Color(0x274f33), new THREE.Color(0x33603b), new THREE.Color(0x3f7044)];
+    const leafTint = [new THREE.Color(0x4a7a38), new THREE.Color(0x63903f), new THREE.Color(0x7ea44a)];
 
     const placeTree = (x: number, y: number, z: number, preferConifer: boolean, scaleMul = 1): void => {
       dummy.position.set(x, y - 0.12, z);

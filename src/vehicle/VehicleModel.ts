@@ -58,6 +58,32 @@ interface WheelVisual {
   isFront: boolean;
 }
 
+/** Seitenprofil (z, y) zu einem gerundeten Körper über die Breite (x) extrudieren. */
+function extrudeProfile(profile: Array<[number, number]>, width: number, bevel = 0.04, bevelSegments = 2): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  profile.forEach(([z, y], i) => {
+    const sx = -z;
+    if (i === 0) shape.moveTo(sx, y);
+    else shape.lineTo(sx, y);
+  });
+  shape.closePath();
+  const depth = Math.max(0.02, width - bevel * 2);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: bevel > 0,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments,
+    curveSegments: 6,
+    steps: 1,
+  });
+  // Extrusion läuft entlang +Z → auf die X-Achse legen und in die Mitte rücken.
+  geo.rotateY(Math.PI / 2);
+  geo.translate(-depth / 2, 0, 0);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export class VehicleModel {
   readonly group = new THREE.Group();
 
@@ -116,18 +142,18 @@ export class VehicleModel {
     this.pearlMat = pearl;
     const dark = new THREE.MeshStandardMaterial({ color: 0x1a222c, roughness: 0.55, metalness: 0.35 });
     const teal = new THREE.MeshStandardMaterial({ color: 0x18c2b4, roughness: 0.4, metalness: 0.25 });
-    const glass = new THREE.MeshStandardMaterial({ color: 0x0b1622, roughness: 0.08, metalness: 0.85 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x0d1822, roughness: 0.06, metalness: 0.9 });
     const tire = new THREE.MeshStandardMaterial({ color: 0x12161c, roughness: 0.9, metalness: 0.05 });
     const rim = new THREE.MeshStandardMaterial({ color: 0xb9c4cf, roughness: 0.3, metalness: 0.8 });
     const headMat = new THREE.MeshStandardMaterial({
       color: 0x223344,
-      emissive: 0xdff2ff,
-      emissiveIntensity: 1.7,
+      emissive: 0xfff1d6,
+      emissiveIntensity: 1.6,
       roughness: 0.3,
     });
     this.tailMat = new THREE.MeshStandardMaterial({
       color: 0x330808,
-      emissive: 0xff3b30,
+      emissive: 0xe02a22,
       emissiveIntensity: 1.3,
       roughness: 0.4,
     });
@@ -138,9 +164,19 @@ export class VehicleModel {
       roughness: 0.35,
     });
 
+    const colorMats = new Map<number, THREE.MeshStandardMaterial>();
+    const matOf = (mat: THREE.Material | number): THREE.Material => {
+      if (typeof mat !== 'number') return mat;
+      let mm = colorMats.get(mat);
+      if (!mm) {
+        mm = new THREE.MeshStandardMaterial({ color: mat, roughness: 0.42, metalness: 0.25 });
+        colorMats.set(mat, mm);
+      }
+      return mm;
+    };
     const add = (
       geo: THREE.BufferGeometry,
-      mat: THREE.Material,
+      mat: THREE.Material | number,
       x: number,
       y: number,
       z: number,
@@ -149,7 +185,7 @@ export class VehicleModel {
       ry = 0,
       rz = 0,
     ): THREE.Mesh => {
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(geo, matOf(mat));
       mesh.position.set(x, y, z);
       mesh.rotation.set(rx, ry, rz);
       mesh.castShadow = true;
@@ -197,7 +233,7 @@ export class VehicleModel {
   private buildCarExtras(
     add: (
       geo: THREE.BufferGeometry,
-      mat: THREE.Material,
+      mat: THREE.Material | number,
       x: number,
       y: number,
       z: number,
@@ -212,19 +248,19 @@ export class VehicleModel {
     const g = this.carGroup;
     // Spoiler Stufe 1: dezenter Flügel.
     const low = new THREE.Group();
-    add(new THREE.BoxGeometry(1.7, 0.07, 0.32), teal, 0, 0.9, -1.95, low);
-    add(new THREE.BoxGeometry(0.07, 0.24, 0.14), dark, 0.55, 0.76, -1.95, low);
-    add(new THREE.BoxGeometry(0.07, 0.24, 0.14), dark, -0.55, 0.76, -1.95, low);
+    add(new THREE.BoxGeometry(1.66, 0.06, 0.3), teal, 0, 0.46, -1.98, low);
+    add(new THREE.BoxGeometry(0.07, 0.24, 0.12), dark, 0.55, 0.34, -1.98, low);
+    add(new THREE.BoxGeometry(0.07, 0.24, 0.12), dark, -0.55, 0.34, -1.98, low);
     low.visible = false;
     g.add(low);
     this.spoilerLow = low;
     // Spoiler Stufe 2: grosser GT-Flügel.
     const high = new THREE.Group();
-    add(new THREE.BoxGeometry(2.0, 0.09, 0.56), dark, 0, 1.08, -2.05, high);
-    add(new THREE.BoxGeometry(0.08, 0.36, 0.16), dark, 0.7, 0.88, -2.02, high);
-    add(new THREE.BoxGeometry(0.08, 0.36, 0.16), dark, -0.7, 0.88, -2.02, high);
-    add(new THREE.BoxGeometry(0.07, 0.3, 0.58), teal, 1.0, 1.08, -2.05, high);
-    add(new THREE.BoxGeometry(0.07, 0.3, 0.58), teal, -1.0, 1.08, -2.05, high);
+    add(new THREE.BoxGeometry(1.92, 0.08, 0.54), dark, 0, 0.66, -2.04, high);
+    add(new THREE.BoxGeometry(0.08, 0.36, 0.16), dark, 0.7, 0.46, -2.0, high);
+    add(new THREE.BoxGeometry(0.08, 0.36, 0.16), dark, -0.7, 0.46, -2.0, high);
+    add(new THREE.BoxGeometry(0.06, 0.28, 0.56), teal, 0.96, 0.66, -2.04, high);
+    add(new THREE.BoxGeometry(0.06, 0.28, 0.56), teal, -0.96, 0.66, -2.04, high);
     high.visible = false;
     g.add(high);
     this.spoilerHigh = high;
@@ -241,14 +277,13 @@ export class VehicleModel {
     kit.visible = false;
     g.add(kit);
     this.bodyKitGroup = kit;
-    // Lowrider-Hydraulik: vier Zylinder an den Rädern und Neon-Unterboden.
+    // Lowrider-Hydraulik: vier verchromte Zylinder an den Rädern (kein Neon mehr).
     const lr = new THREE.Group();
     const chrome = new THREE.MeshStandardMaterial({ color: 0xd8dee6, roughness: 0.2, metalness: 0.9 });
-    const neon = new THREE.MeshBasicMaterial({ color: 0xff3fd0, toneMapped: false });
     for (const [wx, wz] of [[-0.78, 1.3], [0.78, 1.3], [-0.78, -1.3], [0.78, -1.3]] as Array<[number, number]>) {
-      add(new THREE.CylinderGeometry(0.055, 0.055, 0.28, 8), chrome, wx, 0.34, wz, lr);
+      add(new THREE.CylinderGeometry(0.055, 0.055, 0.28, 12), chrome, wx, 0.34, wz, lr);
+      add(new THREE.CylinderGeometry(0.062, 0.062, 0.1, 12), dark, wx, 0.44, wz, lr);
     }
-    add(new THREE.BoxGeometry(1.5, 0.04, 3.4), neon, 0, -0.36, 0, lr);
     lr.visible = false;
     g.add(lr);
     this.lowriderGroup = lr;
@@ -259,7 +294,7 @@ export class VehicleModel {
   private buildCar(
     add: (
       geo: THREE.BufferGeometry,
-      mat: THREE.Material,
+      mat: THREE.Material | number,
       x: number,
       y: number,
       z: number,
@@ -280,49 +315,109 @@ export class VehicleModel {
   ): void {
     const g = this.carGroup;
     const { pearl, dark, teal, glass, tire, rim, headMat } = m;
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xd6dce2, roughness: 0.22, metalness: 0.92 });
+    const rubberBlack = new THREE.MeshStandardMaterial({ color: 0x101418, roughness: 0.85, metalness: 0.1 });
 
-    // --- Karosserie
-    add(new THREE.BoxGeometry(1.64, 0.46, 4.25), pearl, 0, 0.0, 0, g);
-    add(new THREE.BoxGeometry(1.5, 0.2, 1.3), pearl, 0, 0.3, 1.35, g);
-    add(new THREE.BoxGeometry(1.42, 0.42, 2.0), glass, 0, 0.48, -0.25, g);
-    add(new THREE.BoxGeometry(0.46, 0.06, 1.9), teal, 0, 0.71, -0.25, g);
-    add(new THREE.BoxGeometry(0.08, 0.22, 3.4), dark, 0.83, -0.2, 0, g);
-    add(new THREE.BoxGeometry(0.08, 0.22, 3.4), dark, -0.83, -0.2, 0, g);
-    add(new THREE.BoxGeometry(1.66, 0.24, 0.26), dark, 0, -0.12, 2.14, g);
-    add(new THREE.BoxGeometry(1.66, 0.3, 0.2), dark, 0, -0.05, -2.14, g);
+    // --- Karosserie: untere Schale aus einem gerundeten Seitenprofil (Haube, Kofferraum, Stossfänger).
+    add(
+      extrudeProfile(
+        [[-2.06, -0.34], [2.04, -0.34], [2.15, -0.22], [2.16, -0.06], [2.04, 0.1], [1.02, 0.22], [-1.42, 0.22], [-2.0, 0.15], [-2.13, 0.02], [-2.12, -0.2]],
+        1.72, 0.05, 3,
+      ),
+      pearl, 0, 0, 0, g,
+    );
+    // Schweller und Radkasten-Innenverkleidungen.
+    add(new THREE.BoxGeometry(0.07, 0.13, 2.5), rubberBlack, 0.86, -0.3, 0, g);
+    add(new THREE.BoxGeometry(0.07, 0.13, 2.5), rubberBlack, -0.86, -0.3, 0, g);
+    for (const sx of [-0.865, 0.865]) {
+      for (const sz of [VEHICLE_SPEC.wheelZ, -VEHICLE_SPEC.wheelZ]) {
+        add(new THREE.BoxGeometry(0.04, 0.5, 0.98), rubberBlack, sx, -0.08, sz, g);
+      }
+    }
 
-    // --- Heckflügel
-    this.baseWing = add(new THREE.BoxGeometry(1.86, 0.07, 0.46), teal, 0, 0.62, -2.02, g);
-    add(new THREE.BoxGeometry(0.08, 0.3, 0.2), dark, 0.6, 0.45, -2.02, g);
-    add(new THREE.BoxGeometry(0.08, 0.3, 0.2), dark, -0.6, 0.45, -2.02, g);
+    // --- Verglasung (Windschutz, Seitenfenster, Heckscheibe), Dach und Säulen.
+    add(extrudeProfile([[0.98, 0.2], [0.42, 0.7], [-0.7, 0.71], [-1.48, 0.22]], 1.5, 0.05, 3), glass, 0, 0, 0, g);
+    add(extrudeProfile([[0.42, 0.68], [0.34, 0.765], [-0.64, 0.77], [-0.72, 0.68]], 1.46, 0.035, 3), pearl, 0, 0, 0, g);
+    for (const sx of [-0.762, 0.762]) {
+      add(new THREE.BoxGeometry(0.05, 0.09, 0.78), pearl, sx, 0.455, 0.695, g, 0.73, 0, 0); // A-Säule
+      add(new THREE.BoxGeometry(0.045, 0.52, 0.11), dark, sx, 0.46, -0.26, g); // B-Säule
+      add(new THREE.BoxGeometry(0.055, 0.09, 0.94), pearl, sx, 0.47, -1.085, g, -0.62, 0, 0); // C-Säule
+      add(new THREE.BoxGeometry(0.02, 0.03, 2.32), chrome, sx * 1.02, 0.225, -0.25, g); // Fenster-Zierleiste
+      // Türgriffe.
+      add(new THREE.BoxGeometry(0.025, 0.035, 0.17), chrome, sx * 1.145, 0.11, 0.24, g);
+      add(new THREE.BoxGeometry(0.025, 0.035, 0.17), chrome, sx * 1.145, 0.11, -0.74, g);
+      // Türspalt (feine dunkle Linie).
+      add(new THREE.BoxGeometry(0.012, 0.36, 0.012), rubberBlack, sx * 1.125, -0.06, 0.52, g);
+      add(new THREE.BoxGeometry(0.012, 0.36, 0.012), rubberBlack, sx * 1.125, -0.06, -0.52, g);
+      // Aussenspiegel mit Stiel und Glas.
+      add(new THREE.BoxGeometry(0.06, 0.03, 0.06), dark, sx * 1.09, 0.27, 0.74, g);
+      add(new THREE.BoxGeometry(0.1, 0.08, 0.17), pearl, sx * 1.17, 0.3, 0.72, g);
+      add(new THREE.BoxGeometry(0.012, 0.06, 0.13), glass, sx * 1.17, 0.3, 0.63, g);
+    }
+    // Scheibenwischer und Dachantenne.
+    add(new THREE.BoxGeometry(0.02, 0.5, 0.025), rubberBlack, 0.22, 0.47, 0.67, g, 0.73, 0, 0.1);
+    add(new THREE.BoxGeometry(0.02, 0.5, 0.025), rubberBlack, -0.2, 0.47, 0.67, g, 0.73, 0, 0.1);
+    add(new THREE.BoxGeometry(0.03, 0.1, 0.24), dark, 0, 0.82, -0.42, g, -0.35, 0, 0);
 
-    // --- Lichter
-    add(new THREE.BoxGeometry(0.42, 0.08, 0.06), headMat, 0.55, 0.1, 2.265, g);
-    add(new THREE.BoxGeometry(0.42, 0.08, 0.06), headMat, -0.55, 0.1, 2.265, g);
-    add(new THREE.BoxGeometry(1.4, 0.07, 0.05), this.tailMat, 0, 0.24, -2.245, g);
+    // --- Front: Grill, Lufteinlass, Lippe, Scheinwerfer mit Tagfahrlicht.
+    add(new THREE.BoxGeometry(0.86, 0.13, 0.04), rubberBlack, 0, 0.035, 2.16, g);
+    for (let i = 0; i < 3; i++) add(new THREE.BoxGeometry(0.8, 0.02, 0.02), chrome, 0, -0.01 + i * 0.05, 2.185, g);
+    add(new THREE.BoxGeometry(1.36, 0.1, 0.05), rubberBlack, 0, -0.24, 2.12, g);
+    add(new THREE.BoxGeometry(1.56, 0.05, 0.14), dark, 0, -0.335, 2.08, g);
+    for (const sx of [-0.56, 0.56]) {
+      add(new THREE.BoxGeometry(0.44, 0.085, 0.06), headMat, sx, 0.0, 2.135, g);
+      add(new THREE.BoxGeometry(0.36, 0.022, 0.035), headMat, sx, -0.1, 2.15, g);
+      add(new THREE.BoxGeometry(0.05, 0.05, 0.04), 0xffb43a, sx * 1.38, -0.06, 2.05, g, 0, 0.5 * Math.sign(sx), 0); // Blinker
+    }
 
-    // --- Düsen (hinten) mit Leuchtfläche und Flamme
-    const nozzleGeo = new THREE.CylinderGeometry(0.2, 0.24, 0.5, 14);
+    // --- Heck: Rückleuchten, Kennzeichen, Auspuff, Diffusor.
+    for (const sx of [-0.54, 0.54]) {
+      add(new THREE.BoxGeometry(0.5, 0.095, 0.05), this.tailMat, sx, 0.14, -2.135, g);
+      add(new THREE.BoxGeometry(0.1, 0.05, 0.04), 0xf2f2f2, sx * 0.38, 0.045, -2.15, g); // Rückfahrscheinwerfer
+    }
+    add(new THREE.BoxGeometry(0.5, 0.035, 0.035), this.tailMat, 0, 0.165, -2.15, g);
+    add(new THREE.BoxGeometry(0.52, 0.12, 0.02), 0xdfe3e6, 0, -0.06, -2.16, g);
+    add(new THREE.BoxGeometry(1.4, 0.07, 0.12), dark, 0, -0.325, -2.08, g);
+    const pipeGeo = new THREE.CylinderGeometry(0.042, 0.046, 0.2, 14);
+    pipeGeo.rotateX(Math.PI / 2);
+    add(pipeGeo, chrome, 0.5, -0.29, -2.14, g);
+    add(pipeGeo, chrome, -0.5, -0.29, -2.14, g);
+
+    // --- Heckflügel (Serie: dezenter Ducktail).
+    this.baseWing = add(new THREE.BoxGeometry(1.7, 0.055, 0.3), teal, 0, 0.3, -1.99, g, -0.14, 0, 0);
+    add(new THREE.BoxGeometry(0.07, 0.08, 0.14), dark, 0.6, 0.23, -1.98, g);
+    add(new THREE.BoxGeometry(0.07, 0.08, 0.14), dark, -0.6, 0.23, -1.98, g);
+
+    // --- Düsen (hinten) für den Flugmodus mit Leuchtfläche und Flamme.
+    const nozzleGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.42, 20);
     nozzleGeo.rotateX(Math.PI / 2);
-    const discGeo = new THREE.CircleGeometry(0.15, 16);
-    const flameGeo = new THREE.ConeGeometry(0.15, 0.9, 10);
+    const discGeo = new THREE.CircleGeometry(0.125, 20);
+    const flameGeo = new THREE.ConeGeometry(0.125, 0.9, 14);
     flameGeo.rotateX(-Math.PI / 2);
     flameGeo.translate(0, 0, -0.45);
-    for (const sx of [-0.5, 0.5]) {
-      add(nozzleGeo, dark, sx, 0.02, -2.3, g);
-      add(discGeo, this.thrusterMat, sx, 0.02, -2.56, g, 0, Math.PI, 0);
-      const flame = add(flameGeo, this.thrusterMat, sx, 0.02, -2.56, g);
+    for (const sx of [-0.48, 0.48]) {
+      add(new THREE.BoxGeometry(0.46, 0.3, 0.16), dark, sx, -0.12, -2.1, g);
+      add(nozzleGeo, dark, sx, -0.14, -2.22, g);
+      add(discGeo, this.thrusterMat, sx, -0.14, -2.44, g, 0, Math.PI, 0);
+      const flame = add(flameGeo, this.thrusterMat, sx, -0.14, -2.44, g);
       flame.castShadow = false;
       this.flames.push(flame);
     }
 
-    // --- Räder
-    const tireGeo = new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.3, 18);
+    // --- Räder: Reifen mit Flanken, Felge, Speichen, Nabe, Bremsscheibe + Sattel.
+    const tireGeo = new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.28, 28);
     tireGeo.rotateZ(Math.PI / 2);
-    const rimGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.32, 10);
+    const sideGeo = new THREE.CylinderGeometry(WHEEL_RADIUS * 0.9, WHEEL_RADIUS * 0.9, 0.3, 28);
+    sideGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.295, 20);
     rimGeo.rotateZ(Math.PI / 2);
-    const hubGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.34, 8);
+    const rimInGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.302, 20);
+    rimInGeo.rotateZ(Math.PI / 2);
+    const spokeGeo = new THREE.BoxGeometry(0.305, 0.055, 0.2);
+    const hubGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.315, 14);
     hubGeo.rotateZ(Math.PI / 2);
+    const discGeoW = new THREE.CylinderGeometry(0.2, 0.2, 0.03, 20);
+    discGeoW.rotateZ(Math.PI / 2);
     const layout: Array<[number, number, boolean]> = [
       [-VEHICLE_SPEC.wheelX, VEHICLE_SPEC.wheelZ, true],
       [VEHICLE_SPEC.wheelX, VEHICLE_SPEC.wheelZ, true],
@@ -335,8 +430,18 @@ export class VehicleModel {
       const spin = new THREE.Group();
       steer.add(spin);
       add(tireGeo, tire, 0, 0, 0, spin);
+      add(sideGeo, rubberBlack, 0, 0, 0, spin);
       add(rimGeo, rim, 0, 0, 0, spin);
+      add(rimInGeo, rubberBlack, 0, 0, 0, spin);
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2;
+        add(spokeGeo, rim, 0, Math.sin(a) * 0.11, Math.cos(a) * 0.11, spin, -a, 0, 0);
+      }
       add(hubGeo, teal, 0, 0, 0, spin);
+      // Bremsscheibe und Bremssattel (Sattel lenkt mit, dreht aber nicht mit).
+      add(discGeoW, chrome, x > 0 ? 0.02 : -0.02, 0, 0, steer);
+      const cal = add(new THREE.BoxGeometry(0.07, 0.16, 0.11), teal, 0, 0.12, -0.14, steer);
+      cal.castShadow = false;
       g.add(steer);
       this.wheels.push({ steer, spin, x, z, isFront });
     }

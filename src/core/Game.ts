@@ -474,13 +474,13 @@ export class Game {
       }
     }
 
-    // Kiosk überfallen (R) – nur draussen, mit Waffe in der Hand und in Reichweite.
+    // Markt überfallen (R) – nur draussen, mit Waffe in der Hand und in Reichweite.
     if (active && shops && !vehicle.occupied && !modal && !inInterior && input.wasCodePressed('KeyR')) {
       const p = this.player.position;
       const rob = shops.robKiosk(timeMs);
       if (rob) {
         this.police?.addCrime(1, p.x, p.z, timeMs);
-        this.setAction(`Kiosk überfallen: +${rob.amount} CHF`, timeMs + 2600);
+        this.setAction(`Markt überfallen: +${rob.amount} CHF`, timeMs + 2600);
       }
     }
 

@@ -101,7 +101,7 @@ ROADS.push({
 ROADS.push({
   name: 'Hafenstrasse',
   width: 16,
-  points: [[150, 520], [150, 1040]],
+  points: [[150, 520], [150, 1052]],
 });
 
 // ---------------------------------------------------------------- Ampeln
@@ -412,7 +412,16 @@ export function allColliders(): ColliderBox[] {
     out.push({ minX: l.x0, maxX: l.x1, minZ: l.z0, maxZ: l.z1, bottom: l.bottom ?? 0, top: l.top });
   }
   for (const s of SHOPS) {
-    out.push({ minX: s.x - 2.2, maxX: s.x + 2.2, minZ: s.z - 1.8, maxZ: s.z + 1.8, bottom: 0, top: 3.2 });
+    // Laden-Gebäude: volle Box mit begehbarer Türnische an der Strassenseite.
+    const b = s.b;
+    const x0 = b.x - b.w / 2;
+    const x1 = b.x + b.w / 2;
+    const z0 = b.z - b.d / 2;
+    const z1 = b.z + b.d / 2;
+    const top = (b.bottom ?? 0) + b.h + 3;
+    out.push({ minX: x0, maxX: s.x - s.doorHalf, minZ: z0, maxZ: z1, bottom: 0, top });
+    out.push({ minX: s.x + s.doorHalf, maxX: x1, minZ: z0, maxZ: z1, bottom: 0, top });
+    out.push({ minX: s.x - s.doorHalf, maxX: s.x + s.doorHalf, minZ: z0 + s.recess, maxZ: z1, bottom: 0, top });
   }
   for (const gs of GAS_STATIONS) {
     // Dachstützen der Tankstelle.
@@ -434,6 +443,15 @@ export function allColliders(): ColliderBox[] {
     out.push({ minX: pier.x0, maxX: pier.x1, minZ: pier.z0, maxZ: pier.z1, bottom: -4, top: HARBOR.pad.y });
   }
   for (const c of FREIGHTER_COLLIDERS) out.push({ ...c });
+  // Hafenbrücke: Rampe vom Land (Stufen von 0,2 m) und Decks bis zur Plattform.
+  const BR = HARBOR.bridge;
+  const rampSegs = 6;
+  for (let i = 0; i < rampSegs; i++) {
+    const z0 = BR.z0 + ((BR.rampEnd - BR.z0) * i) / rampSegs;
+    const z1 = BR.z0 + ((BR.rampEnd - BR.z0) * (i + 1)) / rampSegs;
+    out.push({ minX: BR.x0, maxX: BR.x1, minZ: z0, maxZ: z1, bottom: -2, top: HARBOR.pad.y * ((i + 1) / rampSegs) });
+  }
+  out.push({ minX: BR.x0, maxX: BR.x1, minZ: BR.rampEnd, maxZ: BR.z1, bottom: -2, top: HARBOR.pad.y });
   return out;
 }
 
@@ -441,12 +459,14 @@ export function allColliders(): ColliderBox[] {
 
 /** Hafenplattform im Süden (über dem Meer), Stege, Bootshändler und Frachter. */
 export const HARBOR = {
-  pad: { x0: 20, x1: 360, z0: 1040, z1: 1300, y: 1.2 },
+  pad: { x0: 30, x1: 356, z0: 1180, z1: 1300, y: 1.2 },
   /** Ankunftspunkt nach zu weitem Hinausgehen und nach dem Aussteigen aus dem Frachter. */
-  spawn: { x: 150, z: 1100 },
-  dealer: { x: 70, z: 1100, yaw: Math.PI },
+  spawn: { x: 150, z: 1240 },
+  dealer: { x: 70, z: 1240, yaw: Math.PI },
   freighterDoor: { x: 290, z: 1303 },
   sailAway: { x: 300, z: 1450, yaw: 0 },
+  /** Brücke vom Ufer (Land) zur Plattform: Rampe bis rampEnd, dann Deck. */
+  bridge: { x0: 140, x1: 160, z0: 1046, z1: 1180, rampEnd: 1100 },
   piers: [
     { x0: 44, x1: 54, z0: 1300, z1: 1320 },
     { x0: 94, x1: 104, z0: 1300, z1: 1320 },
@@ -524,115 +544,107 @@ export interface ShopDef {
   id: string;
   name: string;
   kind: 'kiosk' | 'weapons' | 'clothes' | 'food' | 'tuning';
+  /** Tür/Prompt-Punkt an der Strassenseite des Gebäudes. */
   x: number;
   z: number;
+  /** Blickrichtung der Fassade nach aussen (0 = +z, PI = -z). */
   yaw: number;
   color: number;
   items: ShopItemDef[];
+  /** Gebäude, in dem der Laden steckt. City baut es nicht doppelt. */
+  b: BuildingDef;
+  /** Halbe Breite der Türnische und Tiefe der Nische. */
+  doorHalf: number;
+  recess: number;
 }
 
 const AMMO_PACK = 24;
 
-export const SHOPS: ShopDef[] = [
-  {
-    id: 'waffen-markt',
-    name: 'Waffenladen Neon',
-    kind: 'weapons',
-    x: 55,
-    z: 30,
-    yaw: 0,
-    color: 0xff5a4a,
-    items: [
-      { id: 'pistol', name: 'Plasma-Pistole', price: 150, desc: '2 Schüsse töten, linke Maustaste feuert', effect: 'weapon', value: 'pistol' },
-      { id: 'karabiner', name: 'Schock-Gewehr', price: 420, desc: '1 Schuss tötet, schnelle Schussfolge', effect: 'weapon', value: 'karabiner' },
-      { id: 'ammo', name: `Munition (${AMMO_PACK} Schuss)`, price: 30, desc: 'Nachschub für die aktuelle Waffe', effect: 'ammo', value: AMMO_PACK },
-    ],
-  },
-  {
-    id: 'kiosk-markt',
-    name: 'Kiosk Lumina',
-    kind: 'kiosk',
-    x: 85,
-    z: 30,
-    yaw: 0,
-    color: 0xffd23f,
-    items: [
-      { id: 'energydrink', name: 'Energydrink', price: 6, desc: '+25 % Tempo für 25 s', effect: 'speed', value: 25 },
-      { id: 'zeitung', name: 'Holo-Zeitung', price: 3, desc: 'Bleibt im Rucksack', effect: 'item' },
-      { id: 'brille', name: 'Sonnenbrille', price: 15, desc: 'Bleibt im Rucksack', effect: 'item' },
-    ],
-  },
-  {
-    id: 'mode-markt',
-    name: 'Neon & Faden',
-    kind: 'clothes',
-    x: 55,
-    z: 88,
-    yaw: Math.PI,
-    color: 0xff3fd0,
-    items: [
-      { id: 'outfit-street', name: 'Streetwear', price: 40, desc: 'Orange Jacke, dunkle Hose', effect: 'outfit', value: 'street' },
-      { id: 'outfit-neon', name: 'Neon-Outfit', price: 60, desc: 'Magenta Jacke, Neon-Akzente', effect: 'outfit', value: 'neon' },
-      { id: 'outfit-polar', name: 'Polar-Outfit', price: 90, desc: 'Cyan Jacke, helle Hose', effect: 'outfit', value: 'polar' },
-      { id: 'outfit-formal', name: 'Abendanzug', price: 120, desc: 'Dunkler Anzug, goldene Akzente', effect: 'outfit', value: 'formal' },
-    ],
-  },
-  {
-    id: 'kiosk-tank-nord',
-    name: 'Tankstellen-Kiosk Nord',
-    kind: 'kiosk',
-    x: 156,
-    z: -60,
-    yaw: 0,
-    color: 0xffd23f,
-    items: [
-      { id: 'energydrink', name: 'Energydrink', price: 6, desc: '+25 % Tempo für 25 s', effect: 'speed', value: 25 },
-      { id: 'zeitung', name: 'Holo-Zeitung', price: 3, desc: 'Bleibt im Rucksack', effect: 'item' },
-      { id: 'brille', name: 'Sonnenbrille', price: 15, desc: 'Bleibt im Rucksack', effect: 'item' },
-    ],
-  },
-  {
-    id: 'kiosk-tank-west',
-    name: 'Tankstellen-Kiosk West',
-    kind: 'kiosk',
-    x: -84,
-    z: 180,
-    yaw: Math.PI,
-    color: 0xffd23f,
-    items: [
-      { id: 'energydrink', name: 'Energydrink', price: 6, desc: '+25 % Tempo für 25 s', effect: 'speed', value: 25 },
-      { id: 'zeitung', name: 'Holo-Zeitung', price: 3, desc: 'Bleibt im Rucksack', effect: 'item' },
-      { id: 'brille', name: 'Sonnenbrille', price: 15, desc: 'Bleibt im Rucksack', effect: 'item' },
-    ],
-  },
-  {
-    id: 'imbiss-markt',
-    name: 'Sternen-Grill',
-    kind: 'food',
-    x: 85,
-    z: 88,
-    yaw: Math.PI,
-    color: 0xff9f43,
-    items: [
-      { id: 'hotdog', name: 'Stadt-Hotdog', price: 12, desc: '+15 % Tempo für 15 s', effect: 'speed', value: 15 },
-      { id: 'curry', name: 'Currywurst', price: 14, desc: '+20 % Tempo für 18 s', effect: 'speed', value: 18 },
-    ],
-  },
-  {
-    id: 'waffen-airport',
-    name: 'Skyport-Armory',
-    kind: 'weapons',
-    x: 536,
-    z: 420,
-    yaw: Math.PI / 2,
-    color: 0xff5a4a,
-    items: [
-      { id: 'pistol', name: 'Plasma-Pistole', price: 150, desc: '2 Schüsse töten, linke Maustaste feuert', effect: 'weapon', value: 'pistol' },
-      { id: 'karabiner', name: 'Schock-Gewehr', price: 420, desc: '1 Schuss tötet, schnelle Schussfolge', effect: 'weapon', value: 'karabiner' },
-      { id: 'ammo', name: `Munition (${AMMO_PACK} Schuss)`, price: 30, desc: 'Nachschub für die aktuelle Waffe', effect: 'ammo', value: AMMO_PACK },
-    ],
-  },
+const ITEMS_WEAPONS: ShopItemDef[] = [
+  { id: 'pistol', name: 'Plasma-Pistole', price: 150, desc: '2 Schüsse töten, linke Maustaste feuert', effect: 'weapon', value: 'pistol' },
+  { id: 'karabiner', name: 'Schock-Gewehr', price: 420, desc: '1 Schuss tötet, schnelle Schussfolge', effect: 'weapon', value: 'karabiner' },
+  { id: 'ammo', name: `Munition (${AMMO_PACK} Schuss)`, price: 30, desc: 'Nachschub für die aktuelle Waffe', effect: 'ammo', value: AMMO_PACK },
 ];
+const ITEMS_MARKT: ShopItemDef[] = [
+  { id: 'energydrink', name: 'Energydrink', price: 6, desc: '+25 % Tempo für 25 s', effect: 'speed', value: 25 },
+  { id: 'zeitung', name: 'Holo-Zeitung', price: 3, desc: 'Bleibt im Rucksack', effect: 'item' },
+  { id: 'brille', name: 'Sonnenbrille', price: 15, desc: 'Bleibt im Rucksack', effect: 'item' },
+];
+const ITEMS_MODE: ShopItemDef[] = [
+  { id: 'outfit-street', name: 'Streetwear', price: 40, desc: 'Orange Jacke, dunkle Hose', effect: 'outfit', value: 'street' },
+  { id: 'outfit-neon', name: 'Neon-Outfit', price: 60, desc: 'Magenta Jacke, Neon-Akzente', effect: 'outfit', value: 'neon' },
+  { id: 'outfit-polar', name: 'Polar-Outfit', price: 90, desc: 'Cyan Jacke, helle Hose', effect: 'outfit', value: 'polar' },
+  { id: 'outfit-formal', name: 'Abendanzug', price: 120, desc: 'Dunkler Anzug, goldene Akzente', effect: 'outfit', value: 'formal' },
+];
+const ITEMS_IMBISS: ShopItemDef[] = [
+  { id: 'hotdog', name: 'Stadt-Hotdog', price: 12, desc: '+15 % Tempo für 15 s', effect: 'speed', value: 15 },
+  { id: 'curry', name: 'Currywurst', price: 14, desc: '+20 % Tempo für 18 s', effect: 'speed', value: 18 },
+];
+
+interface ShopSeed {
+  id: string;
+  name: string;
+  kind: ShopDef['kind'];
+  color: number;
+  items: ShopItemDef[];
+  /** Ungefährer Wunschort (Strassenecke); das nächste passende Haus wird gewählt. */
+  target: Vec2;
+}
+
+const SHOP_SEEDS: ShopSeed[] = [
+  { id: 'waffen-markt', name: 'Waffenladen Nordlicht', kind: 'weapons', color: 0xb23a2e, items: ITEMS_WEAPONS, target: [40, 40] },
+  { id: 'kiosk-markt', name: 'Markt Lumina', kind: 'kiosk', color: 0xc79a2e, items: ITEMS_MARKT, target: [80, 40] },
+  { id: 'mode-markt', name: 'Modehaus Vesper', kind: 'clothes', color: 0x9a3f7a, items: ITEMS_MODE, target: [40, 80] },
+  { id: 'imbiss-markt', name: 'Sternen-Grill', kind: 'food', color: 0xb8652a, items: ITEMS_IMBISS, target: [80, 80] },
+  { id: 'kiosk-tank-nord', name: 'Tankstellen-Markt Nord', kind: 'kiosk', color: 0xc79a2e, items: ITEMS_MARKT, target: [180, -60] },
+  { id: 'kiosk-tank-west', name: 'Tankstellen-Markt West', kind: 'kiosk', color: 0xc79a2e, items: ITEMS_MARKT, target: [-60, 180] },
+  { id: 'waffen-airport', name: 'Skyport-Armory', kind: 'weapons', color: 0xb23a2e, items: ITEMS_WEAPONS, target: [480, 420] },
+];
+
+/** Gebäude, deren Vorderkante auf der Bauflucht an der Nordstrasse eines Blocks liegt. */
+function inStreetRow(b: BuildingDef): boolean {
+  const bl = BLOCKS.find((k) => b.x > k.x0 && b.x < k.x1 && b.z > k.z0 && b.z < k.z1);
+  if (!bl || bl.kind === 'gas' || bl.kind === 'park' || bl.kind === 'plaza') return false;
+  return Math.abs(b.z - b.d / 2 - (bl.z0 + 5.5)) < 1.2;
+}
+
+/** Die Häuser, in denen die Läden stecken (je ein bestehendes Stadthaus pro Laden). */
+export const SHOP_SITES: BuildingDef[] = (() => {
+  const used = new Set<BuildingDef>([CLUB_SITE.building, WORKSHOP_SITE.building]);
+  const doors: Vec2[] = [];
+  const out: BuildingDef[] = [];
+  for (const seed of SHOP_SEEDS) {
+    const candidates = BUILDINGS.filter(
+      (b) =>
+        !used.has(b) && b.kind !== 'tower' && b.w >= 11 && b.w <= 34 && b.d >= 11 && b.d <= 34 &&
+        Math.abs(b.x) < 520 && inStreetRow(b),
+    );
+    const dist = (b: BuildingDef): number => Math.hypot(b.x - seed.target[0], b.z - b.d / 2 - seed.target[1]);
+    candidates.sort((a, b) => dist(a) - dist(b));
+    const pick = candidates.find((b) => doors.every((d) => Math.hypot(b.x - d[0], b.z - b.d / 2 - d[1]) > 26)) ?? candidates[0]!;
+    used.add(pick);
+    doors.push([pick.x, pick.z - pick.d / 2]);
+    out.push(pick);
+  }
+  return out;
+})();
+
+export const SHOPS: ShopDef[] = SHOP_SEEDS.map((seed, i) => {
+  const b = SHOP_SITES[i]!;
+  return {
+    id: seed.id,
+    name: seed.name,
+    kind: seed.kind,
+    color: seed.color,
+    items: seed.items,
+    x: b.x,
+    z: b.z - b.d / 2,
+    yaw: Math.PI,
+    b,
+    doorHalf: 1.5,
+    recess: 1.8,
+  };
+});
 
 // ---------------------------------------------------------------- Loops
 

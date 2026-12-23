@@ -79,12 +79,12 @@ export const WORLD = {
 } as const;
 
 export const PALETTE = {
-  skyZenith: 0x17157a,
-  skyMid: 0x5b3fd0,
-  skyHorizon: 0xff8fc7,
-  sun: 0xffe6a8,
-  fog: 0x9a86e8,
-  water: 0x24648a,
+  skyZenith: 0x2f6fc4,
+  skyMid: 0x7fb2e8,
+  skyHorizon: 0xd9e9f5,
+  sun: 0xfff1d6,
+  fog: 0xc6d8ea,
+  water: 0x1b5f8a,
 } as const;
 
 export function qualityFromUrl(): QualityLevel | null {
