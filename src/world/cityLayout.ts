@@ -302,8 +302,13 @@ export const GAS_STATIONS: ReadonlyArray<{ x: number; z: number }> = BLOCKS.filt
 }));
 
 export const LANDMARK_BOXES: LandmarkBox[] = [
-  // Nexus-Spire auf dem Nexus-Platz (Block 10.5..109.5 / -109.5..-10.5).
-  { x0: 46, z0: -74, x1: 74, z1: -46, top: 170 },
+  // Nexus-Spire auf dem Nexus-Platz: gestufte Kollisionskörper (Setbacks).
+  { x0: 46, z0: -74, x1: 74, z1: -46, top: 12 },
+  { x0: 48.5, z0: -71.5, x1: 71.5, z1: -48.5, bottom: 12.5, top: 58 },
+  { x0: 51, z0: -69, x1: 69, z1: -51, bottom: 58.5, top: 104 },
+  { x0: 53.5, z0: -66.5, x1: 66.5, z1: -53.5, bottom: 104.5, top: 142 },
+  { x0: 54, z0: -64, x1: 66, z1: -54, bottom: 142.2, top: 160 },
+  { x0: 57.4, z0: -62.6, x1: 62.6, z1: -57.4, bottom: 159.8, top: 162.6 },
   // Flughafen: Terminal, Kontrollturm, zwei Hangars.
   { x0: 620, z0: 270, x1: 820, z1: 330, top: 17 },
   { x0: 862, z0: 282, x1: 880, z1: 300, top: 52 },
@@ -401,9 +406,27 @@ export function allColliders(): ColliderBox[] {
     // Club und Werkstatt werden als begehbare Häuser separat kollidiert.
     if (b === CLUB_SITE.building || b === WORKSHOP_SITE.building) continue;
     const bottom = b.bottom ?? 0;
+    if (b.kind === 'tower') {
+      // Gestufte Türme: Kollisionskörper folgen den einzelnen Stufen (Setback),
+      // nicht die breiteste Stufe über die ganze Höhe.
+      const x0 = b.x - b.w / 2;
+      const x1 = b.x + b.w / 2;
+      const z0 = b.z - b.d / 2;
+      const z1 = b.z + b.d / 2;
+      const top = bottom + b.h;
+      const tier1 = bottom + b.h * 0.62;
+      const ix = (x1 - x0) * 0.16;
+      const iz = (z1 - z0) * 0.16;
+      const tier2 = tier1 + (top - tier1) * 0.7;
+      const jx = ix * 1.8;
+      const jz = iz * 1.8;
+      out.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, bottom, top: tier1 });
+      out.push({ minX: x0 + ix, maxX: x1 - ix, minZ: z0 + iz, maxZ: z1 - iz, bottom: tier1 + 0.16, top: tier2 });
+      out.push({ minX: x0 + jx, maxX: x1 - jx, minZ: z0 + jz, maxZ: z1 - jz, bottom: tier2 + 0.3, top });
+      out.push({ minX: b.x - 2.2, maxX: b.x + 2.2, minZ: b.z - 2.2, maxZ: b.z + 2.2, bottom: top + 0.25, top: top + 2.6 });
+      continue;
+    }
     let top = b.h;
-    // Gestufte Türme: die breiteste (unterste) Stufe reicht bis zur Maximalhöhe.
-    if (b.kind === 'tower') top = b.h + 4.0;
     if (b.kind === 'modern' && b.w > 12 && b.d > 12) top = b.h + 0.5;
     out.push({ minX: b.x - b.w / 2, maxX: b.x + b.w / 2, minZ: b.z - b.d / 2, maxZ: b.z + b.d / 2, bottom, top: bottom + top });
   }
