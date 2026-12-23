@@ -357,6 +357,7 @@ export class City {
     this.buildTrafficLights();
     this.buildTrainRails();
     this.buildAirport();
+    this.buildMilitaryBase();
     this.buildGasStations();
 
     const opaqueMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.06 });
@@ -933,5 +934,23 @@ export class City {
       o.box(hx + 1.9, hx + 2.8, 0.3, 0.38, hz - 3, hz + 3, 0xe8e6df);
       o.box(hx - 1.9, hx + 1.9, 0.3, 0.38, hz - 0.5, hz + 0.5, 0xe8e6df);
     }
+  }
+
+  private buildMilitaryBase(): void {
+    const o = this.opaque;
+    const cx = -1800, cz = -1800;
+    // Große Asphaltplatte (ca. doppelt so groß wie Flughafen).
+    o.box(cx - 600, cx + 600, 0.0, 0.14, cz - 400, cz + 400, 0x6c6a66);
+    // Landebahn Ost-West.
+    o.box(cx - 500, cx + 500, 0.14, 0.28, cz - 20, cz + 20, 0x24262a);
+    for (let x = cx - 460; x < cx + 460; x += 30) {
+      o.box(x, x + 18, 0.28, 0.31, cz - 0.45, cz + 0.45, 0xe8e6df);
+    }
+    // Hangars.
+    for (const z0 of [cz - 300, cz + 220]) {
+      o.box(cx + 420, cx + 560, 0, 12, z0, z0 + 80, 0x8e959b);
+    }
+    // Kontrollturm.
+    o.cyl(cx - 480, 0, cz + 300, 4, 6, 24, 16, 0xb3aea4);
   }
 }
