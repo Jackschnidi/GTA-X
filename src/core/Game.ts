@@ -600,7 +600,7 @@ export class Game {
         if (vd.model === 'moto') {
           // Spieler sitzt auf dem Motorrad, nicht darin.
           this.player.group.visible = true;
-          this.player.group.position.set(vd.x, vd.y + 0.85, vd.z);
+          this.player.group.position.set(vd.x, vd.y + 0.4, vd.z);
           this.player.group.rotation.set(0, vd.yaw, 0);
         } else {
           this.player.group.visible = false;

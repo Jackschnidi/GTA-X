@@ -225,6 +225,8 @@ export class Input {
     if (!this.pointerLocked) return;
     this.lookX += e.movementX;
     this.lookY += e.movementY;
+    // Rechte Maustaste kann während Pointer-Lock in mousedown verloren gehen.
+    if (typeof e.buttons === 'number') this.rightDown = (e.buttons & 2) !== 0;
   };
 
   private onMouseDown = (e: MouseEvent): void => {
