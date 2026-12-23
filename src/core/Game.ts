@@ -26,6 +26,7 @@ import { WeaponSystem } from '../shop/WeaponSystem';
 import { BLOCKS, BUILDINGS, HARBOR, SEA_Y, SHOPS, allColliders, type ColliderBox } from '../world/cityLayout';
 import { ClubSystem, CLUB, type ClubDebugInfo } from '../club/ClubSystem';
 import { WorkshopSystem } from '../shop/WorkshopSystem';
+import { ArmorySystem } from '../shop/ArmorySystem';
 import { HarborSystem, HELM } from '../harbor/HarborSystem';
 import type { CarCustomization } from '../vehicle/VehicleModel';
 import { Hud } from '../ui/Hud';
@@ -64,7 +65,7 @@ export interface GameSnapshot {
   vehicleHealth: number;
   busted: boolean;
   elapsed: number;
-  interior: 'none' | 'club' | 'workshop' | 'freighter';
+  interior: 'none' | 'club' | 'workshop' | 'freighter' | 'armory';
   club: ClubDebugInfo | null;
   workshop: WorkshopDebugInfo | null;
   harbor: { inside: boolean; panelOpen: boolean; owned: Record<BoatStyle, boolean>; money: number } | null;
@@ -116,8 +117,9 @@ export class Game {
   private weapons: WeaponSystem | null = null;
   private club: ClubSystem | null = null;
   private workshop: WorkshopSystem | null = null;
+  private armory: ArmorySystem | null = null;
   private harbor: HarborSystem | null = null;
-  private interior: 'none' | 'club' | 'workshop' | 'freighter' = 'none';
+     private interior: 'none' | 'club' | 'workshop' | 'freighter' | 'armory' = 'none';
   private farTeleportTimer = 0;
   private shopPrompt = '';
   private trafficPrompt = '';
@@ -230,8 +232,12 @@ export class Game {
     this.police.setDamageHandler((dmg) => this.player.takeDamage(dmg));
     this.police.setShotHandler((ox, oy, oz, dx, dy, dz, color, speed) => this.weapons?.fire(ox, oy, oz, dx, dy, dz, color, speed));
     this.shops = new ShopSystem();
+    this.armory = new ArmorySystem({
+      teleport: (x, z, y) => this.teleportInternal(x, z, y),
+      onInsideChange: (inside) => this.setInterior(inside ? 'armory' : 'none'),
+    }, this.shops);
     this.weapons = new WeaponSystem();
-    this.scene.add(this.npcs.group, this.traffic.group, this.trains.group, this.police.group, this.shops.group, this.weapons.group);
+    this.scene.add(this.npcs.group, this.traffic.group, this.trains.group, this.police.group, this.shops.group, this.weapons.group, this.armory!.group);
     this.buildingColliders = allColliders().filter((c) => c.top > 3);
     this.shops.onTuningChange = (power) => this.vehicle?.setTuning(power);
     this.shops.onOutfitChange = (id) => this.player.setOutfit(id);
@@ -488,6 +494,8 @@ export class Game {
         uiInteract = this.workshop?.interact() ?? false;
       } else if (clubBlock) {
         uiInteract = this.club?.interact(timeMs) ?? false;
+      } else if (this.armory?.interact()) {
+        uiInteract = true;
       } else if (shopOpen && shops) {
         shops.toggle();
         uiInteract = true;
@@ -682,6 +690,10 @@ export class Game {
       this.player.jumpMultiplier = this.club?.jumpFactor(timeMs) ?? 1;
       this.player.drunkDrift = drunk.type === 'weave' ? 0.42 : 0;
       this.player.setGunVisible(!this.club?.isInside && !wsBlock && shops.weaponColor() !== 0);
+    }
+    if (this.armory) {
+      const ap = this.armory.update(dt, timeMs, this.player.position);
+      if (ap) this.shopPrompt = ap;
     }
     const firePressed = input.consumeFire();
     if (active && !driving && !modal && !inInterior && firePressed) this.fireShot();
@@ -878,7 +890,7 @@ export class Game {
   // ------------------------------------------------------------ Innenräume (Club, Werkstatt)
 
   /** Blendet die Aussenwelt aus, wenn ein Innenraum (Club/Werkstatt/Frachter) aktiv ist. */
-  private setInterior(kind: 'none' | 'club' | 'workshop' | 'freighter'): void {
+  private setInterior(kind: 'none' | 'club' | 'workshop' | 'freighter' | 'armory'): void {
     this.interior = kind;
     const hidden = kind !== 'none';
     // Kamera im Raum halten, damit sie nicht hinter der Wand steht und nichts zeigt.
@@ -889,6 +901,11 @@ export class Game {
       this.camCtl.snap();
     } else if (kind === 'workshop') {
       this.camCtl.setBounds({ minX: 191.0, maxX: 209.0, minZ: -6.8, maxZ: 6.8, minY: 301.0, maxY: 305.4 });
+      this.camCtl.yaw = 0;
+      this.camCtl.pitch = 0.28;
+      this.camCtl.snap();
+    } else if (kind === 'armory') {
+      this.camCtl.setBounds({ minX: -11.0, maxX: 11.0, minZ: -9.0, maxZ: 9.0, minY: 401.0, maxY: 405.4 });
       this.camCtl.yaw = 0;
       this.camCtl.pitch = 0.28;
       this.camCtl.snap();

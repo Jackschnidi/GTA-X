@@ -187,6 +187,7 @@ export class ShopSystem {
   private readonly robbedUntil: Record<string, number> = {};
 
   private nearId: string | null = null;
+  private forcedShopId: string | null = null;
   private currentShop: ShopDef | null = null;
   private panelOpen = false;
 
@@ -752,6 +753,12 @@ export class ShopSystem {
   update(dt: number, nowMs: number, player: THREE.Vector3): string {
     void dt;
     void nowMs;
+    if (this.forcedShopId) {
+      this.nearId = this.forcedShopId;
+      if (this.panelOpen) return '';
+      const shop = SHOPS.find((s) => s.id === this.forcedShopId);
+      return shop ? `E – ${shop.name} öffnen` : '';
+    }
     let best: ShopDef | null = null;
     let bestD = INTERACT_RADIUS;
     for (const s of SHOPS) {
@@ -777,7 +784,13 @@ export class ShopSystem {
     return `E – ${best.name} öffnen${robHint}`;
   }
 
+  setForcedShop(id: string | null): void {
+    this.forcedShopId = id;
+    if (id) this.nearId = id;
+  }
+
   private nearShop(): ShopDef | null {
+    if (this.forcedShopId) return SHOPS.find((s) => s.id === this.forcedShopId) ?? null;
     if (!this.nearId) return null;
     return SHOPS.find((s) => s.id === this.nearId) ?? null;
   }
