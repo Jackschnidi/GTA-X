@@ -952,5 +952,12 @@ export class City {
     }
     // Kontrollturm.
     o.cyl(cx - 480, 0, cz + 300, 4, 6, 24, 16, 0xb3aea4);
+    // Grosse Mauer um die Basis.
+    const w = 0x7a7f85;
+    o.box(cx - 310, cx - 300, 0, 8, cz - 210, cz + 210, w);
+    o.box(cx + 300, cx + 310, 0, 8, cz - 210, cz + 210, w);
+    o.box(cx - 310, cx + 310, 0, 8, cz - 210, cz - 200, w);
+    o.box(cx - 310, cx + 310, 0, 8, cz + 200, cz + 210, w);
+    // Toröffnung (Lücke) im Süden.
   }
 }
