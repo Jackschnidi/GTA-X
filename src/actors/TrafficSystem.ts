@@ -262,6 +262,9 @@ export function buildPlaneGeometry(): THREE.BufferGeometry {
     g.box(sx * 18.05, 0.1, 0.5, 0.25, 1.6, 2.4, ACCENT);
     g.box(sx * 1.82, 0.7, 2.5, 0.05, 0.4, 17, GLASS);
   }
+  // Fahrwerk (Haupt- und Bugrad).
+  for (const sx of [-1, 1]) g.box(sx * 5.0, -2.4, -2.0, 1.6, 1.0, 1.6, DARK);
+  g.box(0, -2.4, 9.5, 1.2, 0.8, 1.2, DARK);
   return g.build();
 }
 

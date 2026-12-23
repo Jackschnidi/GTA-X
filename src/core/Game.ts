@@ -548,6 +548,10 @@ export class Game {
           }
         : IDLE_INPUT;
 
+    if (driving) {
+      this.player.landImpact = 0;
+      this.camCtl.clearShake();
+    }
     this.player.seated = driving;
     this.elapsed += dt;
     this.player.update(dt, playerInput, terrain, this.camCtl.yaw);

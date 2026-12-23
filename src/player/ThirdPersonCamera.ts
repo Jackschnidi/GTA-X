@@ -43,6 +43,10 @@ export class ThirdPersonCamera {
     this.shake = Math.min(0.5, Math.max(this.shake, amount));
   }
 
+  clearShake(): void {
+    this.shake = 0;
+  }
+
   snap(): void {
     this.initialised = false;
   }

@@ -171,11 +171,11 @@ export class TestTerrain {
     const mesh = new THREE.Mesh(
       geo,
       new THREE.MeshStandardMaterial({
-        color: 0x1b5f8a,
-        roughness: 0.08,
-        metalness: 0.15,
+        color: 0x0c5a86,
+        roughness: 0.05,
+        metalness: 0.05,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.97,
       }),
     );
     mesh.position.y = SEA_Y;
