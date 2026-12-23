@@ -71,6 +71,8 @@ export class Player {
   jumpMultiplier = 1;
   /** Seitliches Ausweichen der Schritte (betrunken: 0 = aus, 0.4 = Schwanken). */
   drunkDrift = 0;
+  /** Sitzt in einem Fahrzeug (Motorrad). */
+  seated = false;
   health = 100;
   maxHealth = 100;
 
@@ -376,6 +378,17 @@ export class Player {
 
   update(dt: number, input: PlayerInput, terrain: TestTerrain, cameraYaw: number): void {
     this.elapsed += dt;
+    if (this.seated) {
+      this.velocity.set(0, 0, 0);
+      // Sitzhaltung: Beine angewinkelt, Arme vorn am Lenker.
+      this.legL.rotation.x = damp(this.legL.rotation.x, -1.25, 14, dt);
+      this.legR.rotation.x = damp(this.legR.rotation.x, -1.25, 14, dt);
+      this.armL.rotation.x = damp(this.armL.rotation.x, -0.9, 14, dt);
+      this.armR.rotation.x = damp(this.armR.rotation.x, -0.9, 14, dt);
+      this.body.position.y = damp(this.body.position.y, 0, 18, dt);
+      this.body.rotation.x = damp(this.body.rotation.x, 0.15, 10, dt);
+      return;
+    }
 
     // --- Wunschrichtung relativ zur Kamera
     const fx = -Math.sin(cameraYaw);

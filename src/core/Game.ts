@@ -548,6 +548,7 @@ export class Game {
           }
         : IDLE_INPUT;
 
+    this.player.seated = driving;
     this.elapsed += dt;
     this.player.update(dt, playerInput, terrain, this.camCtl.yaw);
     if (this.player.landImpact > 0.05) {
@@ -626,8 +627,8 @@ export class Game {
         if (vd.model === 'moto') {
           // Spieler sitzt auf dem Motorrad, nicht darin.
           this.player.group.visible = true;
-          this.player.group.position.set(vd.x, vd.y + 0.35, vd.z);
-          this.player.group.rotation.set(-0.55, vd.yaw, 0);
+          this.player.group.position.set(vd.x, vd.y - 0.8, vd.z);
+          this.player.group.rotation.set(0.0, vd.yaw, 0);
         } else {
           this.player.group.visible = false;
         }
