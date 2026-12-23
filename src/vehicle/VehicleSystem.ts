@@ -345,10 +345,16 @@ export class VehicleSystem {
     const st = this.current;
     this.occupied = true;
     this.justEnteredUntil = performance.now() + 300;
-    this.deps.player.group.visible = false;
+    const kind = this.model.getKind();
+    this.deps.player.group.visible = kind === 'moto';
     this.deps.player.velocity.set(0, 0, 0);
-    camCtl.distance = 9.5;
-    camCtl.pitch = 0.24;
+    if (kind === 'moto') {
+      camCtl.distance = 6.0;
+      camCtl.pitch = 0.32;
+    } else {
+      camCtl.distance = 9.5;
+      camCtl.pitch = 0.24;
+    }
     this.orbitYaw = 0;
     if (st) camCtl.yaw = VehicleSystem.camYawBehind(yawFromQuat(st.qx, st.qy, st.qz, st.qw));
     camCtl.snap();

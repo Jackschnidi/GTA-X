@@ -131,6 +131,9 @@ export class Game {
   private buildingColliders: ColliderBox[] = [];
   private explosionMesh: THREE.Mesh | null = null;
   private explosionT = 0;
+  private audioCtx: AudioContext | null = null;
+  private engineOsc: OscillatorNode | null = null;
+  private engineGain: GainNode | null = null;
   private readonly focusVec = new THREE.Vector3();
   private physicsInfo: { ready: boolean; version: string; initMs: number; error: string | null } = {
     ready: false,
@@ -339,6 +342,29 @@ export class Game {
     this.paused = false;
     this.hud.hideOverlay();
     this.input?.requestPointerLock();
+    this.ensureAudio();
+    void this.audioCtx?.resume();
+  }
+
+  private ensureAudio(): void {
+    if (this.audioCtx) return;
+    try {
+      const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = 60;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      this.audioCtx = ctx;
+      this.engineOsc = osc;
+      this.engineGain = gain;
+    } catch {
+      this.audioCtx = null;
+    }
   }
 
   /** Start ohne Klick (für automatisierte Tests). */
@@ -600,8 +626,8 @@ export class Game {
         if (vd.model === 'moto') {
           // Spieler sitzt auf dem Motorrad, nicht darin.
           this.player.group.visible = true;
-          this.player.group.position.set(vd.x, vd.y + 0.4, vd.z);
-          this.player.group.rotation.set(0, vd.yaw, 0);
+          this.player.group.position.set(vd.x, vd.y + 0.35, vd.z);
+          this.player.group.rotation.set(-0.55, vd.yaw, 0);
         } else {
           this.player.group.visible = false;
         }
@@ -672,6 +698,18 @@ export class Game {
     this.applyDrunkCamera(timeMs);
     sky.update(this.camera.position, focus);
     this.updateMinimap();
+
+    // Prozeduraler Motorsound (nur während der Fahrt).
+    if (this.audioCtx && this.engineOsc && this.engineGain) {
+      if (driving) {
+        const vd = vehicle.debug();
+        const speed = vd ? vd.speedAbs : 0;
+        this.engineOsc.frequency.setTargetAtTime(70 + speed * 3.2, this.audioCtx.currentTime, 0.12);
+        this.engineGain.gain.setTargetAtTime(0.02 + (vd?.thrust ?? 0) * 0.05, this.audioCtx.currentTime, 0.12);
+      } else {
+        this.engineGain.gain.setTargetAtTime(0, this.audioCtx.currentTime, 0.25);
+      }
+    }
 
     renderer.render(this.scene, this.camera);
 
@@ -956,10 +994,10 @@ export class Game {
   private buildingImpact(x: number, y: number, z: number, yaw: number, model: string, speedAbs: number): number | null {
     // Boote und Frachter fahren nur auf dem Wasser und prallen nicht an Gebäuden ab.
     if (model === 'boat' || model === 'freighter') return null;
-    const isCar = model === 'car' || model === 'aircar' || model === 'moto';
-    if (isCar) {
-      const halfW = 0.86; // halbe Modellbreite
-      const halfL = 2.16; // halbe Modelllänge
+          const isCar = model === 'car' || model === 'aircar' || model === 'moto';
+      if (isCar) {
+        const halfW = model === 'moto' ? 0.35 : 0.86; // halbe Modellbreite
+        const halfL = model === 'moto' ? 1.1 : 2.16; // halbe Modelllänge
       const yLow = y - 0.42;
       const yHigh = y + 0.78;
       const fx = Math.sin(yaw);

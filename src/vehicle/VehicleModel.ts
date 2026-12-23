@@ -122,6 +122,7 @@ export class VehicleModel {
   private readonly lrVel = { fl: 0, fr: 0, rl: 0, rr: 0 };
   private wheelSpin = 0;
   private rotorAngle = 0;
+  private motoLean = 0;
   private glow = 0;
   private flameScale = 0.2;
 
@@ -595,6 +596,16 @@ export class VehicleModel {
     // Cessna: Propeller dreht mit dem Motor.
     if (this.cessnaPropeller) {
       this.cessnaPropeller.rotation.z += dt * (24 + Math.abs(state.speed) * 1.8 + state.thrust * 30);
+    }
+
+    // Motorrad: in Kurven leicht in die Kurve legen.
+    if (this.kind === 'moto') {
+      const steer = state.wheels[0]?.steering ?? 0;
+      const targetLean = -steer * Math.min(1, Math.abs(state.speed) / 8) * 0.35;
+      this.motoLean += (targetLean - this.motoLean) * (1 - Math.exp(-dt * 6));
+      this.motoGroup.rotation.z = this.motoLean;
+    } else {
+      this.motoGroup.rotation.z = 0;
     }
 
     // Auto-Düsen: im Flug sichtbar, Leuchten pulsieren mit dem Schub.
