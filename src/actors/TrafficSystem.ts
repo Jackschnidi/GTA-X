@@ -490,6 +490,9 @@ export class TrafficSystem {
       { kind: 'plane', x: 800, y: 2.3, z: 400, yaw: Math.PI / 2 },
       { kind: 'cessna', x: 925, y: 1.95, z: 396, yaw: Math.PI / 2 },
       { kind: 'jet', x: 1025, y: 2.4, z: 396, yaw: Math.PI / 2 },
+      // Steuerbare Militärfahrzeuge auf der Militärbasis (Helikopter und Kampfjet).
+      { kind: 'heli', x: -430, y: 1.4, z: -420, yaw: 0 },
+      { kind: 'jet', x: -560, y: 2.4, z: -400, yaw: Math.PI / 2 },
     ];
     for (const d of parkDefs) {
       const geo =

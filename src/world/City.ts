@@ -957,7 +957,11 @@ export class City {
     o.box(cx - 310, cx - 300, 0, 8, cz - 210, cz + 210, w);
     o.box(cx + 300, cx + 310, 0, 8, cz - 210, cz + 210, w);
     o.box(cx - 310, cx + 310, 0, 8, cz - 210, cz - 200, w);
-    o.box(cx - 310, cx + 310, 0, 8, cz + 200, cz + 210, w);
-    // Toröffnung (Lücke) im Süden.
+    // Südwand mit Toröffnung (Gap von 24 m in der Mitte).
+    o.box(cx - 310, cx - 12, 0, 8, cz + 200, cz + 210, w);
+    o.box(cx + 12, cx + 310, 0, 8, cz + 200, cz + 210, w);
+    // Torpfosten.
+    o.box(cx - 14, cx - 10, 0, 11, cz + 198, cz + 212, 0x4a4f55);
+    o.box(cx + 10, cx + 14, 0, 11, cz + 198, cz + 212, 0x4a4f55);
   }
 }
